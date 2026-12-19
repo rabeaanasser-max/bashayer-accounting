@@ -450,42 +450,41 @@ function sigTable(d,label2){
 
 /* 1) كشف الحساب ونموذج المطالبة لتقفيل الشهر: نفس الورقة */
 function claimHTML(d){
- d=spNorm(d);var t=spCalc(d),L=ledger(d),q=function(v){return f2(v)},n0=function(v){return v?q(v):''};   /* المطالبة حركة الفترة بس — مفيش رصيد أول المدة */
+ d=spNorm(d);var t=spCalc(d),q=function(v){return f2(v)},n0=function(v){return v?q(v):''};   /* ورقة المطالبة لوحدها — مفيش رصيد أول المدة ومفيش جدول حركة الحساب */
  var cno=(d.claim&&d.claim.no)||('CLM-'+d.month),cdt=(d.claim&&d.claim.date)||d.to||'';
- var linked={};(d.ret||[]).forEach(function(x){if(x.invk)linked[x.invk]=(linked[x.invk]||0)+spn(x.amt)});
- var led=L.rows.map(function(r){
-  return'<tr'+(r.op?' class="op"':'')+'><td class="c">'+esc(r.date)+'</td><td>'+esc(r.desc)+'</td><td class="c">'+esc(r.ref||'')+'</td>'+
-   '<td class="n">'+n0(r.debit)+'</td><td class="n">'+n0(r.credit)+'</td><td class="n b">'+f2(r.bal)+'</td></tr>'}).join('');
+ var rowK={};t.rows.forEach(function(r){rowK[r.k]=1});
+ var linked={},unlinked=[],linkedTotal=0;
+ (d.ret||[]).forEach(function(x){var v=spn(x.amt);
+  if(x.invk&&rowK[x.invk]){linked[x.invk]=(linked[x.invk]||0)+v;linkedTotal+=v}
+  else unlinked.push(x)});
  var inv=t.rows.map(function(r,i){
   var lr=linked[r.k]||0,due=r2(r.netd-lr);
   return'<tr><td class="c">'+(i+1)+'</td><td class="c">'+esc(r.date)+'</td><td class="c">'+esc(r.num)+'</td><td class="c">'+esc(r.ref||'')+'</td>'+
    '<td class="n">'+n0(r.ex)+'</td><td class="n">'+n0(r.tax)+'</td><td class="n">'+n0(r.gross)+'</td><td class="n">'+n0(r.disc)+'</td>'+
    '<td class="n">'+n0(r.netd)+'</td><td class="n">'+n0(lr)+'</td><td class="n b">'+n0(due)+'</td></tr>'}).join('');
+ var netAfterRet=r2(t.netd-linkedTotal);
+ var retsU=unlinked.map(function(x){return'<tr><td class="c">'+esc(x.date||'')+'</td><td class="c">'+esc(x.num||'')+'</td><td class="n">'+q(x.amt)+'</td><td>'+esc(x.note||'')+'</td></tr>'}).join('');
+ var retsUTotal=r2(unlinked.reduce(function(s2,x){return s2+spn(x.amt)},0));
  var cds=(d.cds||[]).map(function(x){return'<tr><td>'+esc(x.name||'')+'</td><td class="n">'+q(x.amt)+'</td></tr>'}).join('');
- var rets=(d.ret||[]).map(function(x){return'<tr><td class="c">'+esc(x.date||'')+'</td><td class="c">'+esc(x.num||'')+'</td><td class="n">'+q(x.amt)+'</td><td>'+esc(x.note||'')+'</td></tr>'}).join('');
  var pays=(d.pay||[]).map(function(x){return'<tr><td class="c">'+esc(x.date||'')+'</td><td class="c">'+({transfer:'تحويل بنكي',cheque:'شيك',cash:'نقدي',other:'أخرى'})[x.method]+'</td><td class="c">'+esc(x.ref||'')+'</td><td class="n">'+q(x.amt)+'</td></tr>'}).join('');
  return'<div class="st">'+
-  sheetHead('كشف حساب مورد ونموذج مطالبة لتقفيل الشهر',periodMeta(d))+
-  '<table class="stinfo"><tr><td class="lb">المورد</td><td>'+esc(d.name||'')+'</td><td class="lb">الكود</td><td>'+esc(d.code||'')+'</td><td class="lb">رقم المطالبة</td><td><span dir="ltr">'+esc(cno)+'</span></td><td class="lb">تاريخ المطالبة</td><td><span dir="ltr">'+esc(cdt)+'</span></td><td class="lb">صافي المطالبة</td><td class="n b">'+f2(L.close)+'</td></tr></table>'+
-  '<div class="stsec">1) حركة الحساب (مدين / دائن)</div>'+
-  '<table class="sttbl stled"><thead><tr><th style="width:12%">التاريخ</th><th style="width:34%">البيان</th><th style="width:14%">المرجع</th><th style="width:13%">مدين</th><th style="width:13%">دائن</th><th style="width:14%">الرصيد</th></tr></thead><tbody>'+
-   (led||'<tr><td colspan="6" class="c">لا توجد حركة</td></tr>')+
-   '<tr class="tot"><td colspan="3" class="c">الإجمالي</td><td class="n">'+n0(L.debit)+'</td><td class="n">'+n0(L.credit)+'</td><td class="n b">'+f2(L.close)+'</td></tr></tbody></table>'+
-  '<div class="stnote">المطالبة بتحركة الفترة من <span dir="ltr">'+esc(d.from||'')+'</span> إلى <span dir="ltr">'+esc(d.to||'')+'</span> بس. الرصيد = دائن − مدين، والموجب يعني مستحق للمورد. الفواتير دائن، والسداد والمرتجعات والخصومات مدين.</div>'+
-  '<div class="stsec">2) تفاصيل الفواتير</div>'+
-  '<table class="sttbl"><thead><tr><th>م</th><th>التاريخ</th><th>رقم الفاتورة</th><th>إذن الاستلام</th><th>بدون<br>ضريبة</th><th>الضريبة</th><th>شامل<br>الضريبة</th><th>خصم نقدي</th><th>صافي<br>بعد الخصم</th><th>مرتجعات</th><th>الصافي<br>المستحق</th></tr></thead><tbody>'+
+  sheetHead('مطالبة مورد',periodMeta(d))+
+  '<table class="stinfo"><tr><td class="lb">المورد</td><td>'+esc(d.name||'')+'</td><td class="lb">الكود</td><td>'+esc(d.code||'')+'</td><td class="lb">رقم المطالبة</td><td><span dir="ltr">'+esc(cno)+'</span></td><td class="lb">تاريخ المطالبة</td><td><span dir="ltr">'+esc(cdt)+'</span></td><td class="lb">صافي المطالبة</td><td class="n b">'+f2(t.net)+'</td></tr></table>'+
+  '<div class="stnote">المطالبة بحركة الفترة من <span dir="ltr">'+esc(d.from||'')+'</span> إلى <span dir="ltr">'+esc(d.to||'')+'</span> بس. المرتجع المرتبط بفاتورة بيظهر على سطرها في جدول الفواتير، والصافي بعد المرتجع هو المستحق.</div>'+
+  '<div class="stsec">1) تفاصيل الفواتير والمرتجعات اللي عليها</div>'+
+  '<table class="sttbl"><thead><tr><th>م</th><th>التاريخ</th><th>رقم الفاتورة</th><th>إذن الاستلام</th><th>بدون<br>ضريبة</th><th>الضريبة</th><th>قيمة<br>الفاتورة</th><th>خصم نقدي</th><th>صافي<br>بعد الخصم</th><th>المرتجع على<br>الفاتورة</th><th>الصافي بعد<br>المرتجع</th></tr></thead><tbody>'+
    (inv||'<tr><td colspan="11" class="c">لا توجد فواتير</td></tr>')+
-   '<tr class="tot"><td colspan="4" class="c">الإجمالي</td><td class="n">'+q(t.ex)+'</td><td class="n">'+q(t.tax)+'</td><td class="n">'+q(t.gross)+'</td><td class="n">'+q(t.disc)+'</td><td class="n">'+q(t.netd)+'</td><td class="n">'+q(t.retAll)+'</td><td class="n b">'+q(t.due)+'</td></tr></tbody></table>'+
-  '<div class="stsec">3) المرتجعات والخصومات التعاقدية والمدفوعات</div>'+
-  '<table class="sttbl st3"><thead><tr><th>المرتجعات: التاريخ</th><th>رقم الإشعار</th><th>القيمة</th><th>السبب</th><th>المدفوعات: التاريخ</th><th>الطريقة</th><th>رقم<br>الشيك/التحويل</th><th>المبلغ</th></tr></thead><tbody>'+
-   (function(){var n=Math.max((d.ret||[]).length,(d.pay||[]).length),o='';
-    for(var i=0;i<n;i++){var r=d.ret[i],p=d.pay[i];
-     o+='<tr><td class="c">'+(r?esc(r.date):'')+'</td><td class="c">'+(r?esc(r.num||''):'')+'</td><td class="n">'+(r?q(r.amt):'')+'</td><td>'+(r?esc(r.note||''):'')+'</td>'+
-      '<td class="c">'+(p?esc(p.date):'')+'</td><td class="c">'+(p?({transfer:'تحويل',cheque:'شيك',cash:'نقدي',other:'أخرى'})[p.method]:'')+'</td><td class="c">'+(p?esc(p.ref||''):'')+'</td><td class="n">'+(p?q(p.amt):'')+'</td></tr>'}
-    return o||'<tr><td colspan="8" class="c">لا يوجد</td></tr>'})()+
-   '<tr class="tot"><td colspan="2" class="c">إجمالي المرتجعات</td><td class="n">'+q(t.retAll)+'</td><td></td><td colspan="2" class="c">إجمالي المدفوعات</td><td></td><td class="n">'+q(t.pay)+'</td></tr></tbody></table>'+
-  (cds?'<table class="sttbl stcds"><thead><tr><th>خصومات تعاقدية</th><th>المبلغ</th></tr></thead><tbody>'+cds+'<tr class="tot"><td>الإجمالي</td><td class="n">'+q(t.cds)+'</td></tr></tbody></table>':'')+
-  '<div class="stsec">4) المطالبة</div>'+
+   '<tr class="tot"><td colspan="4" class="c">الإجمالي</td><td class="n">'+q(t.ex)+'</td><td class="n">'+q(t.tax)+'</td><td class="n">'+q(t.gross)+'</td><td class="n">'+q(t.disc)+'</td><td class="n">'+q(t.netd)+'</td><td class="n">'+q(linkedTotal)+'</td><td class="n b">'+q(netAfterRet)+'</td></tr></tbody></table>'+
+  (retsU?'<div class="stsec">2) مرتجعات مش مرتبطة بفاتورة</div>'+
+   '<table class="sttbl"><thead><tr><th>التاريخ</th><th>رقم الإشعار</th><th>القيمة</th><th>السبب</th></tr></thead><tbody>'+retsU+
+   '<tr class="tot"><td colspan="2" class="c">الإجمالي</td><td class="n b">'+q(retsUTotal)+'</td><td></td></tr></tbody></table>':'')+
+  (cds?'<div class="stsec">'+(retsU?'3':'2')+') خصومات تعاقدية</div>'+
+   '<table class="sttbl stcds"><thead><tr><th>بند الخصم</th><th>المبلغ</th></tr></thead><tbody>'+cds+'<tr class="tot"><td>الإجمالي</td><td class="n">'+q(t.cds)+'</td></tr></tbody></table>':'')+
+  '<div class="stsec">'+((retsU?1:0)+(cds?1:0)+2)+') المدفوعات</div>'+
+  '<table class="sttbl"><thead><tr><th>التاريخ</th><th>الطريقة</th><th>رقم الشيك/التحويل</th><th>المبلغ</th></tr></thead><tbody>'+
+   (pays||'<tr><td colspan="4" class="c">لا يوجد</td></tr>')+
+   '<tr class="tot"><td colspan="3" class="c">إجمالي المدفوعات</td><td class="n b">'+q(t.pay)+'</td></tr></tbody></table>'+
+  '<div class="stsec">'+((retsU?1:0)+(cds?1:0)+3)+') المطالبة</div>'+
   '<table class="sttbl stsum"><tbody>'+
    '<tr><td>+ إجمالي الفواتير شامل الضريبة</td><td class="n">'+q(t.gross)+'</td></tr>'+
    '<tr><td>− خصم نقدي</td><td class="n">'+q(t.disc)+'</td></tr>'+
