@@ -343,6 +343,17 @@ header.top{background:var(--pri2);background-image:none;box-shadow:0 1px 0 rgba(
 .dcT tr.dcgrp td{background:#eaf2f7;border-top:1px solid #cbd9e3;font-size:12.5px;padding:7px 10px}
 .dcT tr.dcgrp td b{font-size:13px}
 
+/* ---- محرر بنود العقد بعرض الشاشة ---- */
+.dcwide{max-width:1780px;margin:0 auto;padding:0 16px}
+.dcwide .card{max-width:none}
+.dlgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 12px;margin-top:6px}
+.dlf{min-width:0}
+.dlf label{display:block;font-size:11.5px;color:#64748b;margin-bottom:3px}
+.dlf .spi{width:100%}
+.dcmeta{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 14px}
+.dcmeta>div{display:flex;flex-direction:column;gap:2px;background:#f7f9fb;border:1px solid #e6ecf1;border-radius:8px;padding:6px 9px}
+.dcmeta .mut{font-size:11.5px}
+
 </style>
 </head>
 <body>
@@ -2088,6 +2099,26 @@ function dcApplyNow(){
   A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;render();toast('اتضاف '+n+' خصم من العقود')},
   function(){A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;render();toast('اتضاف '+n+' خصم — بس في حفظ فشل، جرّب تحفظ')})}
 /* ---------- الطباعة ---------- */
+function printDcSheet(id){
+ var c=dcById(id);
+ if(!c){toast('العقد مش موجود');return}
+ doPrintSheet(dcContractHTML(c));
+ aud('طباعة عقد',c.sup,spSup(c.sup).name||'',c.name||'')}
+function printDcRep(){
+ var R=dcRepRows();
+ var rows=R.map(function(r,i){
+  var c=r.c,sup=spSup(c.sup);
+  return'<tr><td class="c">'+(i+1)+'</td><td>'+esc(sup.name||'')+'</td><td>'+esc(c.name||'')+'</td>'+
+   '<td class="c" dir="ltr">'+esc((c.from||'')+' → '+(c.to||''))+'</td><td class="c">'+r.ls.length+'</td>'+
+   '<td class="n">'+(r.md?f2(r.due):'—')+'</td></tr>'}).join('');
+ var tot=R.reduce(function(a,r){return a+r.due},0);
+ var html='<div class="sheet">'+
+  sheetHead('تقرير عقود الخصم','<div>عدد العقود: <b>'+R.length+'</b></div><div>الشهر: <span dir="ltr">'+esc(A.m)+'</span></div><div>تاريخ الطباعة: <span dir="ltr">'+today+'</span></div>')+
+  '<table class="sttbl"><thead><tr><th class="c">م</th><th>المورد</th><th>العقد</th><th class="c">الفترة</th><th class="c">بنود</th><th class="n">مستحق الشهر</th></tr></thead><tbody>'+
+  (rows||'<tr><td colspan="6">مفيش عقود</td></tr>')+
+  '<tr><td colspan="5" class="b">الإجمالي</td><td class="n b">'+f2(tot)+'</td></tr></tbody></table></div>';
+ doPrintSheet(html);
+ aud('طباعة تقرير العقود','','',R.length+' عقد')}
 function printSheet(){
  if(A.nav=='ck'){printCheques();return}
  if(A.nav=='bk'){printBank();return}
@@ -3088,39 +3119,7 @@ function dcTxt(id,val,ph,wide,type){
 function dcSel(id,val,opts,onch){
  var o=opts.map(function(x){return'<option value="'+x[0]+'"'+(String(val)==String(x[0])?' selected':'')+'>'+x[1]+'</option>'}).join('');
  return'<select id="'+id+'" class="spi" onchange="'+onch+'" style="width:100%">'+o+'</select>'}
-function dcLineBlock(L,i){
- var p='dl'+i+'_';
- var unitOpts=[['pct','نسبة %'],['amt','مبلغ جنيه']];
- var baseOpts=[['gross','إجمالي فواتير الدورة'],['items','أصناف محددة (أكواد)'],['terms','رصيد أول المدة'],['net','الصافي بعد المرتجع']];
- var cycOpts=[['m','شهري'],['q','ربع سنوي'],['y','سنوي']];
- var apOpts=[['each','على كل دورة'],['once','مرة واحدة في السنة']];
- var kindOpts=DC_KINDS;
- return'<div class="dcline" data-i="'+i+'">'+
-  '<div class="row" style="justify-content:space-between"><b style="font-size:12.5px">بند '+(i+1)+'</b>'+
-   '<button class="sm no" onclick="dcLineDel('+i+')" title="حذف البند">حذف</button></div>'+
-  '<div class="row" style="margin-top:4px"><input id="'+p+'name" class="spi" style="width:100%" placeholder="اسم البند (مثال: خصم مقابل استاندار شهرياً)" value="'+esc(L.name||'')+'" oninput="dcSetL('+i+',\'name\',this.value)"></div>'+
-  '<div class="row" style="margin-top:4px">'+dcSel(p+'kind',L.kind,kindOpts,'dcLineKind('+i+',this.value)')+'</div>'+
-  '<div class="row" style="margin-top:4px">'+
-   '<input id="'+p+'val" class="spi n" type="number" step="0.01" style="width:88px" placeholder="القيمة" value="'+esc(L.val||'')+'" oninput="dcSetL('+i+',\'val\',this.value)">'+
-   dcSel(p+'unit',L.unit,unitOpts,'dcSetL('+i+',\'unit\',this.value,1)')+'</div>'+
-  (L.unit=='amt'
-   ?'<div class="row" style="margin-top:4px"><label class="mut">العدد</label><input id="'+p+'qty" class="spi n" type="number" step="1" style="width:70px" value="'+esc(L.qty==null?'':L.qty)+'" oninput="dcSetL('+i+',\'qty\',this.value)">'+
-     '<span class="hint">× القيمة = الإجمالي</span></div>'
-   :'<div class="row" style="margin-top:4px">'+dcSel(p+'base',L.base,baseOpts,'dcSetL('+i+',\'base\',this.value,1)')+'</div>'+
-    (L.base=='items'?'<div class="row" style="margin-top:4px"><input id="'+p+'items" class="spi" style="width:100%" placeholder="أكواد الأصناف مفصولة بفاصلة" value="'+esc(L.items||'')+'" oninput="dcSetL('+i+',\'items\',this.value)"></div>':''))+
-  '<div class="row" style="margin-top:4px"><label class="mut">هدف</label><input id="'+p+'target" class="spi n" type="number" step="0.01" style="width:92px" placeholder="اختياري" value="'+esc(L.target||'')+'" oninput="dcSetL('+i+',\'target\',this.value)">'+
-   '<label class="mut">حد أقصى</label><input id="'+p+'cap" class="spi n" type="number" step="0.01" style="width:82px" placeholder="اختياري" value="'+esc(L.cap||'')+'" oninput="dcSetL('+i+',\'cap\',this.value)"></div>'+
-  '<div class="row" style="margin-top:4px">'+dcSel(p+'cycle',L.cycle,cycOpts,'dcSetL('+i+',\'cycle\',this.value,1)')+'</div>'+
-  '<div class="row" style="margin-top:4px">'+dcSel(p+'apply',L.apply,apOpts,'dcSetL('+i+',\'apply\',this.value,1)')+'</div>'+
-  '<div class="row" style="margin-top:4px"><label class="mut">من</label><input id="'+p+'from" class="spi" type="date" style="width:120px" value="'+esc(L.from||'')+'" onchange="dcSetL('+i+',\'from\',this.value,1)">'+
-   '<label class="mut">إلى</label><input id="'+p+'to" class="spi" type="date" style="width:120px" value="'+esc(L.to||'')+'" onchange="dcSetL('+i+',\'to\',this.value,1)"></div>'+
-  '<div class="row" style="margin-top:4px"><input id="'+p+'src" class="spi" style="width:100%" placeholder="مرجع البند (عقد 2026 — بند 4 — صفحة 2)" value="'+esc(L.src||'')+'" oninput="dcSetL('+i+',\'src\',this.value)"></div>'+
-  '<div class="row" style="margin-top:4px"><textarea id="'+p+'clause" class="spi" rows="2" style="width:100%;resize:vertical" placeholder="نص البند زي ما هو مكتوب في العقد" oninput="dcSetL('+i+',\'clause\',this.value)">'+esc(L.clause||'')+'</textarea></div>'+
-  '<div class="row" style="margin-top:4px"><input id="'+p+'note" class="spi" style="width:100%" placeholder="ملاحظة / شرط إضافي" value="'+esc(L.note||'')+'" oninput="dcSetL('+i+',\'note\',this.value)"></div>'+
-  (spn(L.val)==0?'<div class="hint" style="color:#b45309;margin-top:2px">القيمة فاضية — اكتب «غير محدد في العقد» في الملاحظة لو البند مش مقروء.</div>':'')+
-  '</div>'}
-/* ---------- اختيار المورد بالبحث (من موردينه بس — مفيش إنشاء مورد من صورة) ---------- */
-/* الموردين متجمّعين بالاسم زي شاشة الموردين: السجل الواحد بيتعرض مرة واحدة */
+/* ---------- اختيار المورد بالبحث (من موردينه بس) ---------- */
 function dcSupGroups(){
  var map={},order=[];
  (A.sups||[]).forEach(function(s){
@@ -3132,25 +3131,26 @@ function dcSupGroups(){
  return order}
 function dcSupList(){
  var q=dcQ(A.dcsq||'');
+ if(!q)return [];
  return dcSupGroups().filter(function(g){
-  if(!q)return true;
   if(dcQ(g.name).indexOf(q)>-1||dcQ(g.code||'').indexOf(q)>-1)return true;
   return g.items.some(function(s){return dcQ(s.code||'').indexOf(q)>-1})})}
 function dcSupPick(){
- var f=A.dcf||{},sel=spSup(f.sup),L=dcSupList();
+ var f=A.dcf||{},sel=spSup(f.sup),q=dcQ(A.dcsq||''),L=dcSupList();
  var selIds=dcSupIds(f.sup),selKey=selIds.join(',');
  var chosen=(sel&&sel.name)?('<span class="tag t-ok">'+esc(sel.name)+(sel.code?' · '+esc(sel.code):'')+'</span>'):'<span class="tag t-bad">مفيش مورد مختار</span>';
- var rest=L.filter(function(g){return g.ids.join(',')!=selKey});
- var chips=rest.slice(0,60).map(function(g){
-  var on=selIds.some(function(id){return g.ids.indexOf(id)>-1});
-  return'<button class="sm'+(on?' pri':'')+'" onclick="dcPickSup(\''+esc(g.ids[0])+'\')">'+esc(g.name||'')+(g.code?' · '+esc(g.code):'')+
-   (g.ids.length>1?' <span class="mut">('+g.ids.length+' سجلات)</span>':'')+'</button>'}).join(' ');
+ var chips='';
  if(!(A.sups||[]).length)chips='<span class="hint">مفيش موردين عندك لسه — ضيف المورد من شاشة الموردين الأول، وبعدها اربط العقد بيه.</span>';
- else if(!L.length)chips='<span class="hint">مفيش مورد بالاسم ده في موردينك.</span>';
+ else if(!q)chips='<span class="hint">اكتب اسم المورد أو الكود فوق — مش بنعرض كل الموردين. اللي تكتبه هو اللي يظهر.</span>';
+ else{
+  var rest=L.filter(function(g){return g.ids.join(',')!=selKey});
+  chips=rest.length?rest.slice(0,40).map(function(g){
+   return'<button class="sm'+(selIds.some(function(id){return g.ids.indexOf(id)>-1})?' pri':'')+'" onclick="dcPickSup(\''+esc(g.ids[0])+'\')">'+esc(g.name||'')+(g.code?' · '+esc(g.code):'')+
+    (g.ids.length>1?' <span class="mut">('+g.ids.length+' سجلات)</span>':'')+'</button>'}).join(' ')
+   :'<span class="hint">مفيش مورد تاني بالاسم ده — المكتوب فوق هو المختار.</span>'}
  return'<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px;align-items:center">'+chosen+chips+'</div>'}
 function dcSupQ(v){A.dcsq=String(v||'');var el=document.getElementById('dcsuppick');if(el)el.innerHTML=dcSupPick()}
 function dcPickSup(id){A.dcsq='';A.dcf=dcNormForm(A.dcf);A.dcf.sup=id;render()}
-/* بنود جاهزة بنفس أنواع بنود عقوده — القيم فاضية وبيعبيها هو من العقد */
 function dcLineTemplate(){
  A.dcf=dcNormForm(A.dcf);
  var T=[
@@ -3175,6 +3175,40 @@ function dcLineTemplate(){
   A.dcf.lines.push(L);add++});
  if(!A.dcf.lines.length)A.dcf.lines=[dcBlankLine()];
  render();toast(add?('اتضاف '+add+' بند — اكتب القيم من العقد'):'البنود الجاهزة موجودة بالفعل')}
+function dcLineBlock(L,i){
+ var p='dl'+i+'_';
+ var unitOpts=[['pct','نسبة %'],['amt','مبلغ جنيه']];
+ var baseOpts=[['gross','إجمالي فواتير الدورة'],['items','أصناف محددة (أكواد)'],['terms','رصيد أول المدة'],['net','الصافي بعد المرتجع']];
+ var cycOpts=[['m','شهري'],['q','ربع سنوي'],['y','سنوي']];
+ var apOpts=[['each','على كل دورة'],['once','مرة واحدة في السنة']];
+ var kindOpts=DC_KINDS;
+ var F=function(lab,inner,span){
+  return'<div class="dlf"'+(span?' style="grid-column:span '+span+'"':'')+'><label>'+lab+'</label>'+inner+'</div>'};
+ return'<div class="dcline" data-i="'+i+'">'+
+  '<div class="row" style="justify-content:space-between"><b style="font-size:12.5px">بند '+(i+1)+'</b>'+
+   '<button class="sm no" onclick="dcLineDel('+i+')" title="حذف البند">حذف</button></div>'+
+  '<div class="dlgrid">'+
+   F('اسم البند','<input id="'+p+'name" class="spi" style="width:100%" placeholder="مثال: خصم مقابل استاندار شهرياً" value="'+esc(L.name||'')+'" oninput="dcSetL('+i+',\'name\',this.value)">',3)+
+   F('نوع البند',dcSel(p+'kind',L.kind,kindOpts,'dcLineKind('+i+',this.value)'))+
+   F('القيمة','<input id="'+p+'val" class="spi n" type="number" step="0.01" style="width:100%" placeholder="0" value="'+esc(L.val||'')+'" oninput="dcSetL('+i+',\'val\',this.value)">')+
+   F('الوحدة',dcSel(p+'unit',L.unit,unitOpts,'dcSetL('+i+',\'unit\',this.value,1)'))+
+   (L.unit=='amt'
+    ?F('العدد','<input id="'+p+'qty" class="spi n" type="number" step="1" style="width:100%" value="'+esc(L.qty==null?'':L.qty)+'" oninput="dcSetL('+i+',\'qty\',this.value)">')
+    :F('الأساس',dcSel(p+'base',L.base,baseOpts,'dcSetL('+i+',\'base\',this.value,1)'))) +
+   F('الدورة',dcSel(p+'cycle',L.cycle,cycOpts,'dcSetL('+i+',\'cycle\',this.value,1)'))+
+   F('التكرار',dcSel(p+'apply',L.apply,apOpts,'dcSetL('+i+',\'apply\',this.value,1)'))+
+   F('من','<input id="'+p+'from" class="spi" type="date" style="width:100%" value="'+esc(L.from||'')+'" onchange="dcSetL('+i+',\'from\',this.value,1)">')+
+   F('إلى','<input id="'+p+'to" class="spi" type="date" style="width:100%" value="'+esc(L.to||'')+'" onchange="dcSetL('+i+',\'to\',this.value,1)">')+
+   F('هدف (اختياري)','<input id="'+p+'target" class="spi n" type="number" step="0.01" style="width:100%" placeholder="اختياري" value="'+esc(L.target||'')+'" oninput="dcSetL('+i+',\'target\',this.value)">')+
+   F('حد أقصى (اختياري)','<input id="'+p+'cap" class="spi n" type="number" step="0.01" style="width:100%" placeholder="اختياري" value="'+esc(L.cap||'')+'" oninput="dcSetL('+i+',\'cap\',this.value)">')+
+   (L.unit!='amt'&&L.base=='items'?F('أكواد الأصناف','<input id="'+p+'items" class="spi" style="width:100%" placeholder="أكواد مفصولة بفاصلة" value="'+esc(L.items||'')+'" oninput="dcSetL('+i+',\'items\',this.value)">',2):'')+
+   F('مرجع البند','<input id="'+p+'src" class="spi" style="width:100%" placeholder="عقد 2026 — بند 4 — صفحة 2" value="'+esc(L.src||'')+'" oninput="dcSetL('+i+',\'src\',this.value)">',2)+
+   F('ملاحظة / شرط','<input id="'+p+'note" class="spi" style="width:100%" placeholder="شرط إضافي" value="'+esc(L.note||'')+'" oninput="dcSetL('+i+',\'note\',this.value)">',2)+
+   F('نص البند زي ما هو مكتوب','<textarea id="'+p+'clause" class="spi" rows="2" style="width:100%;resize:vertical" placeholder="نص البند من العقد" oninput="dcSetL('+i+',\'clause\',this.value)">'+esc(L.clause||'')+'</textarea>',3)+
+  '</div>'+
+  (spn(L.val)==0?'<div class="hint" style="color:#b45309;margin-top:2px">القيمة فاضية — اكتب «غير محدد في العقد» في الملاحظة لو البند مش مقروء.</div>':'')+
+  '</div>'}
+
 function dcForm(){
  var f=dcNormForm(A.dcf||(A.dcf=dcBlankForm()));
  var lines=f.lines.map(function(L,i){return dcLineBlock(L,i)}).join('');
@@ -3302,6 +3336,8 @@ function dcResults(q){
   '</tbody></table>';
  return{n:hits.length,html:html}}
 function dcView(){
+ if(A.dcrpt)return dcRepView();
+ if(A.dcsheet)return dcSheetView(A.dcsheet);
  var f=dcNormForm(A.dcf||(A.dcf=dcBlankForm()));
  var q=dcQ(A.dcq||''),res=dcResults(q);
  var dueN=0,dueT=0,noDoc=0;
@@ -3310,16 +3346,98 @@ function dcView(){
   var md=dcMonthDoc(c.sup);
   if(!md){noDoc++;return}
   dcLines(c).forEach(function(x){var s=dcSumStatus(c,x,md);if(s.f=='due'){dueN++;dueT+=s.amt}})});
- return'<div class="shell dcshell"><aside class="side" style="position:static">'+dcForm()+'</aside><main class="main">'+
+ return'<div class="shell" style="display:block">'+
   '<div class="bar"><div class="ttl">عقود الخصم على الموردين</div>'+
-   '<div class="acts"><input id="dcq" class="spi" style="width:280px" autocomplete="off" placeholder="ابحث باسم المورد أو نص بند العقد" value="'+esc(A.dcq||'')+'" oninput="dcSetQ(this.value)">'+
+   '<div class="acts"><input id="dcq" class="spi" style="width:300px" autocomplete="off" placeholder="ابحث باسم المورد أو نص بند العقد" value="'+esc(A.dcq||'')+'" oninput="dcSetQ(this.value)">'+
+   '<button class="sm pri" onclick="A.dcrpt=true;render()">تقرير العقود</button>'+
    '<span class="mut">الشهر: <span dir="ltr">'+esc(A.m)+'</span></span></div></div>'+
-  seedCard()+
+  '<div class="dcwide">'+dcForm()+'</div>'+
   '<div class="card"><div class="hd" id="dchd">العقود'+(q?(' — نتائج البحث ('+res.n+')'):'')+'</div><div class="sc" id="dcres">'+res.html+'</div></div>'+
   '<div class="card"><div class="hd">المستحق من العقود في <span dir="ltr">'+esc(A.m)+'</span></div><div class="row"><span class="mut">بنود مستحقة الشهر ده: <b>'+dueN+'</b></span><span class="mut">إجمالي الخصومات: <b>'+f2(dueT)+'</b></span>'+
    (noDoc?'<span class="mut" style="font-size:12px">'+noDoc+' عقد لسه كشف شهرهم ما اتفتحش — افتح الكشف عشان يتحسب.</span>':'')+
    (A.doc?'<button class="sm" onclick="dcApplyNow()">تطبيق عقود الخصم على الكشف</button>':'')+'</div></div>'+
-  '</main></div>'}
+  '</div>'}
+
+/* ---------- تقرير العقود ---------- */
+function dcRepRows(){
+ var L=dcAll().slice().sort(function(a,b){
+  var x=spSup(a.sup).name||'',y=spSup(b.sup).name||'';
+  if(x!=y)return String(x).localeCompare(String(y),'ar');
+  return String(a.name||'').localeCompare(String(b.name||''),'ar')});
+ return L.map(function(c){
+  var ls=dcLines(c),st=dcStatus(c,A.m),md=dcMonthDoc(c.sup),due=0,val=0;
+  ls.forEach(function(x){
+   val+=Math.abs(spn(x.val)*(x.unit=='amt'?(spn(x.qty)||1):1));
+   if(md){var q2=dcSumStatus(c,x,md);if(q2.f=='due')due+=q2.amt}});
+  return{c:c,ls:ls,st:st,md:md,due:due,val:val}})}
+function dcRepView(){
+ var R=dcRepRows();
+ var dueT=0,nAct=0;
+ R.forEach(function(r){dueT+=r.due;if(r.st=='active')nAct++});
+ var rows=R.map(function(r){
+  var c=r.c,sup=spSup(c.sup);
+  return'<tr><td>'+esc(sup.name||'—')+(sup.code?' <span class="mut" dir="ltr">'+esc(sup.code)+'</span>':'')+'</td>'+
+   '<td>'+esc(c.name||'—')+'</td>'+
+   '<td class="c" dir="ltr">'+esc((c.from||'—')+' → '+(c.to||'—'))+'</td>'+
+   '<td class="c">'+dcStatusTag(r.st)+'</td>'+
+   '<td class="n">'+r.ls.length+'</td>'+
+   '<td class="n">'+(r.md?f2(r.due):'—')+'</td>'+
+   '<td><button class="sm" onclick="A.dcsheet=\''+c.id+'\';render()">عرض العقد</button> <button class="sm" onclick="printDcSheet(\''+c.id+'\')">طباعة</button></td></tr>'}).join('');
+ return'<div class="shell" style="display:block">'+
+  '<div class="bar"><div class="ttl">تقرير العقود ('+R.length+')</div>'+
+   '<div class="acts"><button class="sm" onclick="A.dcrpt=false;render()">رجوع للعقود</button>'+
+    '<button class="sm pri" onclick="printDcRep()">طباعة التقرير</button>'+
+    '<span class="mut">عقود سارية الشهر ده: <b>'+nAct+'</b></span>'+
+    '<span class="mut">مستحق الشهر: <b>'+f2(dueT)+'</b></span></div></div>'+
+  '<div class="card"><div class="sc"><table class="spt"><thead><tr><th>المورد</th><th>العقد</th><th class="c">الفترة</th><th class="c">الحالة</th><th class="n">بنود</th><th class="n">مستحق الشهر</th><th></th></tr></thead><tbody>'+
+   (rows||'<tr><td colspan="7" class="mut">مفيش عقود لسه.</td></tr>')+
+  '</tbody></table></div></div></div>'}
+
+function dcSheetView(id){
+ var c=dcById(id);
+ if(!c){A.dcsheet=null;return dcView()}
+ var sup=spSup(c.sup),ls=dcLines(c),st=dcStatus(c,A.m),md=dcMonthDoc(c.sup);
+ var rows=ls.map(function(x,i){
+  var q2=md?dcSumStatus(c,x,md):null;
+  return'<tr><td class="c">'+(i+1)+'</td>'+
+   '<td>'+esc(dcLineName(x,c))+(x.clause?'<div class="hint">'+esc(x.clause)+'</div>':'')+'</td>'+
+   '<td>'+esc(dcKindLabel(x.kind))+'</td>'+
+   '<td>'+esc(dcValText(x))+'</td>'+
+   '<td>'+esc(dcCycleText(x))+'</td>'+
+   '<td dir="ltr">'+esc((x.from||'—')+' → '+(x.to||'—'))+'</td>'+
+   '<td>'+esc(x.src||'—')+'</td>'+
+   '<td class="n">'+(q2?(q2.f=='due'?f2(q2.amt):(q2.f=='skip'?'—':f2(q2.amt))):'—')+'</td></tr>'}).join('');
+ return'<div class="shell" style="display:block">'+
+  '<div class="bar"><div class="ttl">عقد: '+esc(c.name||'—')+' — '+esc(sup.name||'')+'</div>'+
+   '<div class="acts"><button class="sm" onclick="A.dcsheet=null;render()">رجوع للتقرير</button>'+
+    '<button class="sm" onclick="printDcSheet(\''+c.id+'\')">طباعة العقد</button>'+
+    '<button class="sm pri" onclick="A.dcsheet=null;dcEdit(\''+c.id+'\')">تعديل العقد</button></div></div>'+
+  '<div class="card"><div class="hd">بيانات العقد</div><div class="dcmeta">'+
+   '<div><span class="mut">المورد</span><b>'+esc(sup.name||'—')+'</b></div>'+
+   '<div><span class="mut">الكود</span><b dir="ltr">'+esc(sup.code||'—')+'</b></div>'+
+   '<div><span class="mut">الفترة</span><b dir="ltr">'+esc((c.from||'—')+' → '+(c.to||'—'))+'</b></div>'+
+   '<div><span class="mut">الحالة</span>'+dcStatusTag(st)+'</div>'+
+   '<div><span class="mut">عدد البنود</span><b>'+ls.length+'</b></div>'+
+   '<div><span class="mut">مرجع العقد</span><b>'+esc(c.src||'—')+'</b></div>'+
+  '</div>'+(c.clause?'<div class="hint" style="margin-top:8px;white-space:pre-wrap">'+esc(c.clause)+'</div>':'')+'</div>'+
+  '<div class="card"><div class="hd">بنود العقد ('+ls.length+')</div><div class="sc"><table class="spt"><thead><tr><th class="c">م</th><th>البند</th><th>النوع</th><th>القيمة</th><th>الدورة</th><th class="c">من → إلى</th><th>المرجع</th><th class="n">الشهر ده</th></tr></thead><tbody>'+
+   (rows||'<tr><td colspan="8" class="mut">مفيش بنود.</td></tr>')+'</tbody></table></div></div></div>'}
+
+function dcContractHTML(c){
+ var sup=spSup(c.sup),ls=dcLines(c);
+ var rows=ls.map(function(x,i){
+  return'<tr><td class="c">'+(i+1)+'</td><td>'+esc(dcLineName(x,c))+(x.clause?'<div class="mut" style="font-size:11px">'+esc(x.clause)+'</div>':'')+'</td>'+
+   '<td>'+esc(dcKindLabel(x.kind))+'</td><td>'+esc(dcValText(x))+'</td><td>'+esc(dcCycleText(x))+'</td>'+
+   '<td class="c" dir="ltr">'+esc((x.from||'—')+' → '+(x.to||'—'))+'</td><td>'+esc(x.src||'—')+'</td></tr>'}).join('');
+ return'<div class="sheet">'+
+  sheetHead('عقد خصم — '+esc(c.name||''),'<div>المورد: <b>'+esc(sup.name||'')+'</b></div><div>الكود: <span dir="ltr">'+esc(sup.code||'—')+'</span></div><div>تاريخ الطباعة: <span dir="ltr">'+today+'</span></div>')+
+  '<table class="stinfo"><tr><td class="lb">الفترة</td><td dir="ltr">'+esc((c.from||'')+' → '+(c.to||''))+'</td>'+
+   '<td class="lb">عدد البنود</td><td>'+ls.length+'</td><td class="lb">مرجع العقد</td><td>'+esc(c.src||'—')+'</td></tr></table>'+
+  (c.clause?'<div class="mut" style="margin:6px 0;white-space:pre-wrap">'+esc(c.clause)+'</div>':'')+
+  '<table class="sttbl"><thead><tr><th class="c">م</th><th>البند</th><th>النوع</th><th>القيمة</th><th>الدورة</th><th class="c">من → إلى</th><th>المرجع</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+  '<table class="stsig"><tr><td><div class="sigrole">المورد</div><div class="stline"></div><div class="signame"></div></td>'+
+   '<td><div class="sigrole">المدير المالي</div><div class="stline"></div><div class="signame"></div></td>'+
+   '<td><div class="sigrole">المحاسب</div><div class="stline"></div><div class="signame"></div></td></tr></table></div>'}
 
 /* ---------- أوامر ---------- */
 var DCQ_T=null;
