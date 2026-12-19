@@ -1102,12 +1102,37 @@ function supAside(){
   '<div class="card"><div class="hd">الموردون</div>'+
    '<div class="row"><input class="spi" id="sup_q" autocomplete="off" placeholder="اكتب اسم المورد" value="'+esc(A.q||'')+'" oninput="setQ(this.value)" style="width:100%"></div>'+
    '<div class="sups" id="sup_list" style="margin-top:6px">'+supsList()+'</div>'+
-   '<button class="sm wide" style="margin-top:8px" onclick="spNewSup()">+ مورد جديد</button></div>'+
+   '<button class="sm wide" style="margin-top:8px" onclick="spNewSup()">+ مورد جديد</button>'+
+   (function(){var n=supDupGroups().length;return n?'<button class="sm wide" style="margin-top:6px;border-color:#b45309;color:#b45309" onclick="A.merg=true;render()">تجميع الموردين المتكررين ('+n+')</button>':''})()+'</div>'+
   periodCard()+
   '<div class="card"><div class="hd">اسم الشركة والشعار</div><input class="spi wide" value="'+esc(A.co)+'" onchange="coSave(this.value)"><div class="row" style="margin-top:8px">'+logo+'<input type="file" id="lg_file" accept="image/*" style="max-width:150px"><button class="sm" onclick="logoPick()">تغيير</button></div><div class="hint">الاسم والشعار بيظهروا في رأس كل ورقة مطبوعة.</div></div>'+
   '</aside>'}
+function mergeView(){
+ var G=supDupGroups();
+ var head='<div class="card"><div class="hd">تجميع الموردين المتكررين</div>'+
+  '<div class="hint">دي موردين متسجلين أكتر من مرة بنفس الاسم. لكل مجموعة: اختار السجل اللي هيفضل، واضغط «تجميع في السجل المختار» — الكشوف والعقود والشيكات والمطابقات والمطالبات بتتنقل عليه، وبعدها السجلات الزيادة بتتشال. الأرقام في الكشوف ما بتتغيرش.</div>'+
+  '<div class="row" style="margin-top:8px">'+
+  (G.length?'<span class="tag t-warn">'+G.length+' مجموعة فيها تكرار</span>':'<span class="tag t-ok">مفيش تكرار دلوقتي — كل مورد سجل واحد</span>')+'</div></div>';
+ if(!G.length)return head;
+ var cards=G.map(function(g,gi){
+  var keep=(A.mergKeep&&A.mergKeep[g.key])||mergeDefaultKeep(g);
+  var rows=g.items.map(function(sp){
+   var c=delmCounts(sp.id);
+   return'<tr><td class="c"><input type="radio" name="mg'+gi+'" '+(keep==sp.id?'checked':'')+' onchange="mergeKeep(\''+esc(g.key)+'\',\''+esc(sp.id)+'\')"></td>'+
+    '<td>'+esc(sp.name||'')+(sp.code?' <span class="mut" dir="ltr">'+esc(sp.code)+'</span>':'')+(keep==sp.id?' <span class="tag t-ok">هيفضل</span>':'')+'</td>'+
+    '<td dir="ltr">'+esc(sp.phone||'—')+'</td>'+
+    '<td class="n">'+c.st+'</td><td class="n">'+c.dc+'</td><td class="n">'+c.chq+'</td><td class="n">'+c.mt+'</td><td class="n">'+c.cl+'</td></tr>'}).join('');
+  return'<div class="card"><div class="hd">'+esc(g.name||'')+' — '+g.ids.length+' سجلات</div>'+
+   '<div class="sc"><table class="spt"><thead><tr><th class="c">يفضل</th><th>الاسم</th><th>التليفون</th><th>كشوف</th><th>عقود</th><th>شيكات</th><th>مطابقات</th><th>مطالبات</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+   '<div class="row" style="margin-top:8px"><button class="pri" onclick="mergeRun(\''+esc(g.key)+'\')">تجميع في السجل المختار</button>'+
+   '<span class="hint">'+(g.ids.length-1)+' سجل هيتشال بعد ما بياناته تتنقل على السجل اللي فوق.</span></div></div>'}).join('');
+ return head+cards}
 function stView(){
  var d=A.view,t=d?spCalc(d):null;
+ if(A.merg)return'<div class="shell">'+supAside()+'<main class="main">'+
+  '<div class="bar"><div class="ttl">تجميع الموردين المتكررين</div>'+
+   '<div class="acts"><button class="sm" onclick="A.merg=false;render()">رجوع للموردين</button></div></div>'+
+  mergeView()+'</main></div>';
  var ns=A.ns?'<div class="card"><div class="hd">مورد جديد</div><div class="row">'+
   '<input class="spi" style="width:230px" placeholder="اسم المورد" value="'+esc(A.ns.name||'')+'" oninput="A.ns.name=this.value">'+
   '<input class="spi" style="width:110px" placeholder="الكود" value="'+esc(A.ns.code||'')+'" oninput="A.ns.code=this.value">'+
@@ -1124,8 +1149,22 @@ function stView(){
  return'<div class="shell">'+supAside()+'<main class="main">'+
    '<div class="bar"><div class="ttl">'+(d?esc(d.name||''):'كشف حساب مورد')+'</div>'+
     '<div class="acts">'+(d?'<button class="sm" onclick="openStatement(A.sup,A.m,true)">تحديث</button><button class="sm" onclick="A.pv=!A.pv;render()">'+(A.pv?'رجوع للإدخال':'معاينة')+'</button><button class="sm pri" onclick="printSheet()">طباعة</button><button class="sm" onclick="pdfSt()">PDF</button><button class="sm" onclick="exportSt()">Excel</button><button class="sm pri" onclick="saveDoc()">حفظ</button><button class="sm no" onclick="delmStart()">حذف المورد ونقل بياناته</button>':'')+'</div></div>'+
-   (A.err?'<div class="card warnc">'+esc(A.err)+'</div>':'')+delmCard()+ns+body+
+   (A.err?'<div class="card warnc">'+esc(A.err)+'</div>':'')+mergeSumCard()+delmCard()+ns+body+
   '</main></div>'}
+
+/* ---------- ملخص التجميع التلقائي ---------- */
+function mergeSumCard(){
+ var m=A.mergeSum;if(!m)return'';
+ var rows=(m.log||[]).map(function(r){
+  return'<li><b>'+esc(r.name)+'</b> — اتشال '+r.removed+' سجل واتنقلوا على سجل واحد: '+
+   r.tot.st+' كشف · '+r.tot.dc+' عقد · '+r.tot.chq+' شيك · '+r.tot.mt+' مطابقة · '+r.tot.cl+' مطالبة</li>'}).join('');
+ var bad=(m.fails||[]).length;
+ return'<div class="card okc"><div class="hd">اتجمع الموردين المتكررين تلقائيًا</div>'+
+  '<div class="hint">البرنامج لقى موردين مسجلين أكتر من مرة بنفس الاسم، وجمعهم في سجل واحد لكل مورد. الأرقام في الكشوف زي ما هي.</div>'+
+  (rows?'<ul class="upl">'+rows+'</ul>':'')+
+  (bad?'<div class="hint" style="color:#b45309">فيه '+bad+' مجموعة ما اتجمعتش ('+esc((m.fails||[]).join(' · '))+') — سيبتها زي ما هي عشان ما نخمنش. تقدر تجمعها بإيدك.</div>'+
+   '<button class="sm" onclick="A.merg=true;render()">تجميع الباقي بإيدي</button>':'')+
+  '<div class="row" style="margin-top:6px"><button class="sm" onclick="A.mergeSum=null;render()">تمام</button></div></div>'}
 
 /* ---------- حذف مورد ونقل بياناته ---------- */
 function delmChips(){
@@ -1201,12 +1240,14 @@ function sections(d,t){
   '</tbody></table></div><div class="row"><button class="sm pri" onclick="spAdd(\'ret\')">+ مرتجع</button></div></div>';
  var cds=d.cds.map(function(x){
   var L=x.dc?cdRowLine(x):null,pct=!!(L&&L.unit=='pct');
+  var pctCell=x.dc
+   ?'<td class="c"><input class="spi" style="width:72px" value="'+(pct?esc(String(spn(L.val))):'')+'" placeholder="%" onchange="cdLineSetPct(\''+x.k+'\',this.value)" title="النسبة المئوية — بتتكتب على العقد والقيمة بتتحسب لوحدها"></td>'
+   :'<td class="c mut">—</td>';
   var nameCell=x.dc
    ?'<input class="spi" style="width:225px" value="'+esc(x.name||'')+'" onchange="cdLineSet(\''+x.k+'\',\'name\',this.value)" title="اسم البند — بيتعدل على العقد"> <span class="tag t-ok">من العقد</span>'
    :spTxt('cds',x.k,'name',x.name,225,'بند الخصم (يدوي)')+' <span class="tag t-mut">يدوي</span>';
   var amtCell=x.dc
-   ?(pct?'<span class="n">'+f2(x.amt)+'</span><div class="hint">النسبة من العقد</div>'
-        :'<input class="spi" style="width:100px" value="'+esc(String(spn(x.amt)))+'" onchange="cdLineSet(\''+x.k+'\',\'val\',this.value)" title="القيمة قبل الضريبة — بتتكتب على العقد">')
+   ?'<input class="spi" style="width:105px" value="'+esc(String(spn(x.amt)))+'" onchange="cdLineSet(\''+x.k+'\',\'val\',this.value)" title="القيمة قبل الضريبة على المطالبة — لو كتبتها بإيدك البند يبقى مبلغ ثابت">'
    :spInp('cds',x.k,'amt',x.amt,100);
   var taxCell=x.dc
    ?'<td class="c"><input type="checkbox" checked disabled title="الضريبة بتتحسب أوتوماتيك من العقد"></td><td>'+f2(cdTax(x))+'</td>'
@@ -1215,13 +1256,14 @@ function sections(d,t){
    ?'<button class="sm" onclick="cdLineOpen(\''+x.k+'\')" title="افتح العقد وعدّل البند">العقد</button> <button class="sm no" onclick="spDel(\'cds\',\''+x.k+'\')" title="استبعاد البند من الشهر ده — البند بيفضل في العقد">استبعاد</button>'
    :spDelBtn('cds',x.k)+' <button class="sm" onclick="cdToContract(\''+x.k+'\')" title="حوّله لبند على عقد المورد">للعقد</button>';
   return'<tr><td>'+nameCell+'</td>'+
+   pctCell+
    '<td>'+amtCell+'</td>'+
    taxCell+
    '<td class="n b">'+f2(cdTotal(x))+'</td><td>'+act+'</td></tr>'}).join('');
- var cdsT='<div class="card"><div class="hd">4) الخصومات التعاقدية</div><div class="sc"><table class="spt"><thead><tr><th>بند الخصم</th><th>القيمة قبل الضريبة</th><th>عليه ضريبة</th><th>الضريبة</th><th>الإجمالي</th><th></th></tr></thead><tbody>'+
-  (cds||'<tr><td colspan="6" class="mut">مفيش خصومات. اكتب بس البنود اللي في العقد فعلاً.</td></tr>')+
-  (cds?'<tr class="tot"><td>الإجمالي</td><td class="n">'+f2(t.cdsVal)+'</td><td></td><td class="n">'+f2(t.cdsTax)+'</td><td class="n b">'+f2(t.cds)+'</td><td></td></tr>':'')+
-  '</tbody></table></div><div class="row"><button class="sm pri" onclick="cdAddLine()">+ بند خصم على العقد</button><span class="hint">أي بند تضيفه هنا بيتضاف على عقد المورد نفسه وتلاقيه في شاشة «عقود الخصم» — بتعدله من أي مكان، مفيش بند بيتكتب مرتين. الضريبة بتتحسب أوتوماتيك بنسبة ضريبة فواتير الفترة'+((cdRate(d)>0)?' ('+f2(r2(cdRate(d)*100))+'%)':'')+'.</span>'+
+ var cdsT='<div class="card"><div class="hd">4) الخصومات التعاقدية</div><div class="sc"><table class="spt"><thead><tr><th>بند الخصم</th><th>النسبة %</th><th>القيمة قبل الضريبة</th><th>عليه ضريبة</th><th>الضريبة</th><th>الإجمالي</th><th></th></tr></thead><tbody>'+
+  (cds||'<tr><td colspan="7" class="mut">مفيش خصومات. اكتب بس البنود اللي في العقد فعلاً.</td></tr>')+
+  (cds?'<tr class="tot"><td colspan="2">الإجمالي</td><td class="n">'+f2(t.cdsVal)+'</td><td></td><td class="n">'+f2(t.cdsTax)+'</td><td class="n b">'+f2(t.cds)+'</td><td></td></tr>':'')+
+  '</tbody></table></div><div class="row"><button class="sm pri" onclick="cdAddLine()">+ بند خصم على العقد</button><span class="hint">اكتب النسبة % والقيمة بتتحسب لوحدها على المطالبة، والاتنين بيروحوا على العقد على طول — وتقدر تكتب القيمة بإيدك لو البند مبلغ ثابت. الضريبة بتتحسب أوتوماتيك بنسبة ضريبة فواتير الفترة'+((cdRate(d)>0)?' ('+f2(r2(cdRate(d)*100))+'%)':'')+'.</span>'+
   (dcBySup(d.sup).length?'<button class="sm" onclick="dcApplyNow()">تطبيق بنود العقود ('+dcLineCount(d.sup)+')</button>':'')+'</div>'+
   (function(){var pd=dcPending(d);if(!pd.length)return'';
     var due=pd.filter(function(x){return x.kind=='due'}),soon=pd.filter(function(x){return x.kind!='due'});
@@ -1461,6 +1503,7 @@ async function loadData(){
  }catch(e){A.claims=[]}
  A.loaded=true;
  spBuildIdx();
+ try{await autoMergeSup()}catch(e){}
  if(!A.sup&&A.sups.length)A.sup=A.sups[0].id;
  if(!A.bank&&A.banks.length)A.bank=A.banks[0].id;
  if(!A.from)A.from=A.m+'-01';
@@ -1764,33 +1807,10 @@ function delmBare(){
   toast('اتحذف «'+(S.name||'')+'»');
   if(A.sup)openStatement(A.sup,A.m,true);else render()},
  function(e){toast('تعذّر الحذف'+((e&&e.code)?' ('+e.code+')':''))})}
-function delmRun(){
- var m=A.delm;if(!m||!m.src||!m.dst)return;
- var src=m.src,dst=m.dst;
- if(src==dst){toast('اختار مورد تاني');return}
+function moveSupData(src,dst){
  var S=spSup(src),D=spSup(dst);
- if(!S.name||!D.name){toast('المورد مش موجود');return}
- var c=delmCounts(src);
- if(!confirm('هيتنقل من «'+(S.name||'')+'» على «'+(D.name||'')+'»: '+c.st+' كشف و'+c.dc+' عقد و'+c.chq+' شيك و'+c.mt+' مطابقة و'+c.cl+' مطالبة.\nوبعد كده المورد «'+(S.name||'')+'» هيتحذف. الأرقام في الكشوف هتفضل زي ما هي.\nنكمل؟'))return;
- var jobs=[],merged=0,moved=0;
- Object.keys(A.all||{}).forEach(function(id){
-  var d=A.all[id];if(!d||d.sup!=src)return;
-  var tid=spId(dst,d.month),tgt=A.all[tid];
-  if(tgt&&tgt.sup==dst){
-   ['inv','grn','ret','cds','pay'].forEach(function(k){tgt[k]=(tgt[k]||[]).concat(d[k]||[])});
-   tgt.open=r2(spn(tgt.open)+spn(d.open));
-   if(!(tgt.claim&&tgt.claim.no)&&d.claim)tgt.claim=d.claim;
-   if(!(tgt.dn&&tgt.dn.no)&&d.dn)tgt.dn=d.dn;
-   if(!(tgt.sig&&tgt.sig.acc)&&d.sig)tgt.sig=d.sig;
-   tgt.updatedAt=Date.now();tgt.by=A.uid;
-   A.all[tid]=tgt;jobs.push(W('supst/'+tid,tgt));jobs.push(DEL('supst/'+id));
-   delete A.all[id];merged++;
-  }else{
-   var nd={};for(var k in d)nd[k]=d[k];
-   nd.id=tid;nd.sup=dst;nd.name=D.name||nd.name;nd.code=D.code||'';
-   nd.updatedAt=Date.now();nd.by=A.uid;
-   A.all[tid]=nd;delete A.all[id];
-   jobs.push(W('supst/'+tid,nd));jobs.push(DEL('supst/'+id));moved++}});
+ var jobs=[];
+ /* 1) العقود والشيكات والمطابقات والمطالبات — الأول، عشان بنود العقد تبقى على المورد الجديد قبل حساب الكشوف */
  (A.dc||[]).forEach(function(x){if(x.sup!=src)return;
   x.sup=dst;x.supName=D.name||'';
   jobs.push(W('dc/'+x.id,{sup:dst,supName:x.supName},true))});
@@ -1800,26 +1820,120 @@ function delmRun(){
  (A.mtc||[]).forEach(function(x){if(x.sup!=src)return;
   x.sup=dst;x.supName=D.name||'';
   jobs.push(W('mtc/'+x.id,{sup:dst,supName:x.supName},true))});
- var keep=[];
+ var keepClaims=[];
  (A.claims||[]).forEach(function(x){
-  if(x.sup!=src){keep.push(x);return}
+  if(x.sup!=src){keepClaims.push(x);return}
   var nid=clId(dst,x.from||'',x.to||'');
-  var ex=keep.filter(function(y){return y.id==nid})[0];
-  if(!ex){var nr={};for(var k in x)nr[k]=x[k];nr.id=nid;nr.sup=dst;keep.push(nr);jobs.push(W('claims/'+nid,nr))}
+  var ex=keepClaims.filter(function(y){return y.id==nid})[0];
+  if(!ex){var nr={};for(var k in x)nr[k]=x[k];nr.id=nid;nr.sup=dst;keepClaims.push(nr);jobs.push(W('claims/'+nid,nr))}
   jobs.push(DEL('claims/'+x.id))});
- A.claims=keep;
- jobs.push(DEL('sups/'+src));
- Promise.all(jobs).then(function(){
-  A.sups=(A.sups||[]).filter(function(x){return x.id!=src});
+ A.claims=keepClaims;
+ /* 2) الكشوف: نقل، أو دمج لو المورد التاني عنده كشف نفس الشهر */
+ var mergedDocs=[],merged=0,moved=0;
+ Object.keys(A.all||{}).forEach(function(id){
+  var d=A.all[id];if(!d||d.sup!=src)return;
+  var tid=spId(dst,d.month),tgt=A.all[tid];
+  if(tgt&&tgt.sup==dst){
+   ['inv','grn','ret','pay'].forEach(function(k){tgt[k]=(tgt[k]||[]).concat(d[k]||[])});
+   tgt.open=r2(spn(tgt.open)+spn(d.open));
+   if(!(tgt.claim&&tgt.claim.no)&&d.claim)tgt.claim=d.claim;
+   if(!(tgt.dn&&tgt.dn.no)&&d.dn)tgt.dn=d.dn;
+   if(!(tgt.sig&&tgt.sig.acc)&&d.sig)tgt.sig=d.sig;
+   /* بنود الخصم الجاية من العقود بتتحسب من جديد على الكشف المدموج — مش بتتكرر ومش بتفضل على أساس قديم */
+   tgt.cds=(tgt.cds||[]).filter(function(x){return !x.dc});
+   tgt.updatedAt=Date.now();tgt.by=A.uid;
+   A.all[tid]=tgt;jobs.push(DEL('supst/'+id));
+   delete A.all[id];merged++;mergedDocs.push(tgt);
+  }else{
+   var nd={};for(var k2 in d)nd[k2]=d[k2];
+   nd.id=tid;nd.sup=dst;nd.name=D.name||nd.name;nd.code=D.code||'';
+   nd.updatedAt=Date.now();nd.by=A.uid;
+   A.all[tid]=nd;delete A.all[id];
+   jobs.push(W('supst/'+tid,nd));jobs.push(DEL('supst/'+id));moved++}});
+ /* 3) إعادة حساب بنود العقود على الكشوف المدموجة */
+ mergedDocs.forEach(function(t){
+  try{dcApply(t,true)}catch(e){}
+  jobs.push(W('supst/'+t.id,t))});
+ return Promise.all(jobs).then(function(){return{moved:moved,merged:merged,sup:S.name||'',dst:D.name||''}})}
+function delmRun(){
+ var m=A.delm;if(!m||!m.src||!m.dst)return;
+ var src=m.src,dst=m.dst;
+ if(src==dst){toast('اختار مورد تاني');return}
+ var S=spSup(src),D=spSup(dst);
+ if(!S.name||!D.name){toast('المورد مش موجود');return}
+ var c=delmCounts(src);
+ if(!confirm('هيتنقل من «'+(S.name||'')+'» على «'+(D.name||'')+'»: '+c.st+' كشف و'+c.dc+' عقد و'+c.chq+' شيك و'+c.mt+' مطابقة و'+c.cl+' مطالبة.\nوبعد كده المورد «'+(S.name||'')+'» هيتحذف. الأرقام في الكشوف هتفضل زي ما هي.\nنكمل؟'))return;
+ moveSupData(src,dst).then(function(r){
+  return DEL('sups/'+src).then(function(){
+   A.sups=(A.sups||[]).filter(function(x){return x.id!=src});
+   A.bktCache={};A.grpCache={};A.balCache=null;
+   try{spBuildIdx()}catch(e){}
+   A.sup=dst;A.doc=null;A.delm=null;
+   aud('حذف مورد ونقل بياناته',src,S.name||'','اتنقل على '+(D.name||'')+' — '+r.moved+' كشف منقول و'+r.merged+' مدموج، '+c.dc+' عقد، '+c.chq+' شيك، '+c.mt+' مطابقة، '+c.cl+' مطالبة');
+   toast('اتنقلت البيانات على «'+(D.name||'')+'» واتحذف «'+(S.name||'')+'»');
+   openStatement(dst,A.m,true)})},
+ function(e){toast('في حفظ فشل'+((e&&e.code)?' ('+e.code+')':''));render()})}
+/* ---------- تجميع تلقائي للموردين المتكررين (نفس الاسم بالظبط بعد التطبيع) ---------- */
+function autoMergeSup(){
+ if(A.autoMerged)return Promise.resolve(A.mergeSum||null);
+ A.autoMerged=1;
+ var G=supDupGroups();
+ if(!G.length)return Promise.resolve(null);
+ var log=[],fails=[],p=Promise.resolve();
+ G.forEach(function(g){
+  p=p.then(function(){
+   var keep=mergeDefaultKeep(g);
+   var others=g.ids.filter(function(id){return id!=keep});
+   if(!others.length)return null;
+   var tot={st:0,dc:0,chq:0,mt:0,cl:0};
+   others.forEach(function(id){var c=delmCounts(id);['st','dc','chq','mt','cl'].forEach(function(k){tot[k]+=c[k]})});
+   var q=Promise.resolve();
+   others.forEach(function(id){
+    q=q.then(function(){return moveSupData(id,keep)}).then(function(){return DEL('sups/'+id)})});
+   return q.then(function(){
+    A.sups=(A.sups||[]).filter(function(x){return others.indexOf(x.id)<0});
+    log.push({name:g.name||'',removed:others.length,tot:tot});
+    aud('تجميع تلقائي لموردين متكررين',keep,g.name||'',
+     others.length+' سجل اتجمعوا — '+tot.st+' كشف، '+tot.dc+' عقد، '+tot.chq+' شيك، '+tot.mt+' مطابقة، '+tot.cl+' مطالبة');
+   },function(){fails.push(g.name||'')});
+  })});
+ return p.then(function(){
   A.bktCache={};A.grpCache={};A.balCache=null;
   try{spBuildIdx()}catch(e){}
-  A.sup=dst;A.doc=null;A.delm=null;
-  aud('حذف مورد ونقل بياناته',src,S.name||'','اتنقل على '+(D.name||'')+' — '+moved+' كشف منقول و'+merged+' مدموج، '+c.dc+' عقد، '+c.chq+' شيك، '+c.mt+' مطابقة، '+c.cl+' مطالبة');
-  toast('اتنقلت البيانات على «'+(D.name||'')+'» واتحذف «'+(S.name||'')+'»');
-  openStatement(dst,A.m,true)},
+  if(log.length||fails.length)A.mergeSum={log:log,fails:fails,at:Date.now()};
+  return A.mergeSum||null})}
+/* ---------- تجميع الموردين المتكررين ---------- */
+function supDupGroups(){return dcSupGroups().filter(function(g){return g.ids.length>1})}
+function mergeScore(id){var c=delmCounts(id);return c.st*3+c.dc*2+c.chq+c.mt+c.cl}
+function mergeDefaultKeep(g){
+ var best=g.ids[0],bs=-1;
+ g.ids.forEach(function(id){
+  var sc=mergeScore(id);
+  if(sc>bs){bs=sc;best=id}});
+ return best}
+function mergeKeep(key,id){A.mergKeep=A.mergKeep||{};A.mergKeep[key]=id;render()}
+function mergeRun(key){
+ var g=supDupGroups().filter(function(x){return x.key==key})[0];
+ if(!g){toast('المجموعة اتغيرت — حدّث الصفحة');return}
+ var keep=(A.mergKeep&&A.mergKeep[key])||mergeDefaultKeep(g);
+ var others=g.ids.filter(function(id){return id!=keep});
+ if(!others.length)return;
+ var K=spSup(keep),tot={st:0,dc:0,chq:0,mt:0,cl:0};
+ others.forEach(function(id){var c=delmCounts(id);['st','dc','chq','mt','cl'].forEach(function(k){tot[k]+=c[k]})});
+ if(!confirm('هيتجمع '+others.length+' سجل في «'+(K.name||'')+'»: '+tot.st+' كشف و'+tot.dc+' عقد و'+tot.chq+' شيك و'+tot.mt+' مطابقة و'+tot.cl+' مطالبة.\nالأرقام في الكشوف هتفضل زي ما هي. نكمل؟'))return;
+ var p=Promise.resolve();
+ others.forEach(function(id){
+  p=p.then(function(){return moveSupData(id,keep)}).then(function(){return DEL('sups/'+id)})});
+ p.then(function(){
+  A.sups=(A.sups||[]).filter(function(s){return others.indexOf(s.id)<0});
+  A.bktCache={};A.grpCache={};A.balCache=null;
+  try{spBuildIdx()}catch(e){}
+  if(A.mergKeep)delete A.mergKeep[key];
+  aud('تجميع موردين متكررين',keep,K.name||'',others.length+' سجل اتجمعوا — '+tot.st+' كشف، '+tot.dc+' عقد، '+tot.chq+' شيك، '+tot.mt+' مطابقة، '+tot.cl+' مطالبة');
+  toast('اتجمعوا في «'+(K.name||'')+'»');
+  A.sup=keep;A.doc=null;A.merg=false;A.pv=false;
+  openStatement(keep,A.m,true)},
  function(e){toast('في حفظ فشل'+((e&&e.code)?' ('+e.code+')':''));render()})}
-
-/* علامة الضريبة على بند الخصم */
 function cdTaxToggle(k){
  var f=spEntryFind('cds',k);if(!f)return;
  var r=f.entry;r.taxed=cdTaxed(r)?0:1;
@@ -2559,7 +2673,13 @@ if(typeof module!=='undefined'&&module.exports)module.exports={upParseReport:upP
 /* ===== بشاير هايبر ماركت — عقود الخصم على الموردين (عقد فيه أكتر من بند) ===== */
 function dcAll(){return A.dc||[]}
 function dcById(id){return (A.dc||[]).filter(function(c){return c.id==id})[0]||null}
-function dcBySup(sup){return dcAll().filter(function(c){return c.sup==sup})}
+function dcSupIds(sup){
+ var ids=(typeof supGroupIds=='function')?supGroupIds(sup):[sup];
+ if(!ids||!ids.length)ids=[sup];
+ return ids}
+function dcBySup(sup){
+ var ids=dcSupIds(sup);
+ return dcAll().filter(function(c){return ids.indexOf(c.sup)>-1})}
 function dcLineCount(sup){
  var n=0;dcBySup(sup).forEach(function(c){n+=dcLines(c).length});return n}
 function dcStatus(c,month){
@@ -2809,10 +2929,24 @@ function cdLineSet(k,f,v){
  arr.forEach(function(L){if(L.id==lid)hit=L});
  if(!hit)return;
  if(f=='name')hit.name=String(v||'');
- if(f=='val')hit.val=spn(v);
+ if(f=='val'){hit.val=spn(v);hit.unit='amt'}
  dcSaveLines(c,arr).then(function(){
   cdRecalc(d,r,c,hit);
   aud('تعديل بند عقد من المطالبة',cid,dcLineName(hit,c),dcValText(hit))})}
+function cdLineSetPct(k,v){
+ var fnd=spEntryFind('cds',k);if(!fnd)return;
+ var d=fnd.doc,r=fnd.entry;
+ if(!r.dc){toast('البند ده مش من عقد');return}
+ var key=String(r.dc),cid=key.split('#')[0],lid=key.split('#')[1]||'';
+ var c=dcById(cid);if(!c)return;
+ var arr=dcLines(c),hit=null;
+ arr.forEach(function(L){if(L.id==lid)hit=L});
+ if(!hit)return;
+ var p=spn(v);
+ hit.unit='pct';hit.val=p;
+ dcSaveLines(c,arr).then(function(){
+  cdRecalc(d,r,c,hit);
+  aud('تعديل نسبة بند عقد من المطالبة',cid,dcLineName(hit,c),'النسبة '+p+'%')})}
 function cdRecalc(d,r,c,L){
  var m0=String(d.month||A.m).slice(0,7);
  var w=dcLineWin(c,L,m0);
@@ -2986,18 +3120,31 @@ function dcLineBlock(L,i){
   (spn(L.val)==0?'<div class="hint" style="color:#b45309;margin-top:2px">القيمة فاضية — اكتب «غير محدد في العقد» في الملاحظة لو البند مش مقروء.</div>':'')+
   '</div>'}
 /* ---------- اختيار المورد بالبحث (من موردينه بس — مفيش إنشاء مورد من صورة) ---------- */
+/* الموردين متجمّعين بالاسم زي شاشة الموردين: السجل الواحد بيتعرض مرة واحدة */
+function dcSupGroups(){
+ var map={},order=[];
+ (A.sups||[]).forEach(function(s){
+  var k=(typeof upNorm=='function')?upNorm(s.name||''):String(s.name||'').trim();
+  if(!k)k='#'+s.id;
+  if(!map[k]){map[k]={key:k,name:s.name||'',code:s.code||'',ids:[],items:[]};order.push(map[k])}
+  map[k].ids.push(s.id);map[k].items.push(s);
+  if(!map[k].code&&s.code)map[k].code=s.code});
+ return order}
 function dcSupList(){
  var q=dcQ(A.dcsq||'');
- var L=(A.sups||[]).filter(function(s){
+ return dcSupGroups().filter(function(g){
   if(!q)return true;
-  return dcQ(s.name).indexOf(q)>-1||dcQ(s.code||'').indexOf(q)>-1});
- return L.sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')})}
+  if(dcQ(g.name).indexOf(q)>-1||dcQ(g.code||'').indexOf(q)>-1)return true;
+  return g.items.some(function(s){return dcQ(s.code||'').indexOf(q)>-1})})}
 function dcSupPick(){
  var f=A.dcf||{},sel=spSup(f.sup),L=dcSupList();
+ var selIds=dcSupIds(f.sup),selKey=selIds.join(',');
  var chosen=(sel&&sel.name)?('<span class="tag t-ok">'+esc(sel.name)+(sel.code?' · '+esc(sel.code):'')+'</span>'):'<span class="tag t-bad">مفيش مورد مختار</span>';
- var rest=L.filter(function(s){return s.id!=f.sup});
- var chips=rest.slice(0,60).map(function(s){
-  return'<button class="sm'+(f.sup==s.id?' pri':'')+'" onclick="dcPickSup(\''+esc(s.id)+'\')">'+esc(s.name||'')+(s.code?' · '+esc(s.code):'')+'</button>'}).join(' ');
+ var rest=L.filter(function(g){return g.ids.join(',')!=selKey});
+ var chips=rest.slice(0,60).map(function(g){
+  var on=selIds.some(function(id){return g.ids.indexOf(id)>-1});
+  return'<button class="sm'+(on?' pri':'')+'" onclick="dcPickSup(\''+esc(g.ids[0])+'\')">'+esc(g.name||'')+(g.code?' · '+esc(g.code):'')+
+   (g.ids.length>1?' <span class="mut">('+g.ids.length+' سجلات)</span>':'')+'</button>'}).join(' ');
  if(!(A.sups||[]).length)chips='<span class="hint">مفيش موردين عندك لسه — ضيف المورد من شاشة الموردين الأول، وبعدها اربط العقد بيه.</span>';
  else if(!L.length)chips='<span class="hint">مفيش مورد بالاسم ده في موردينك.</span>';
  return'<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px;align-items:center">'+chosen+chips+'</div>'}
@@ -3119,8 +3266,9 @@ function dcResults(q){
  /* تجميع تحت المورد: اسم المورد بيظهر مرة واحدة، وتحته عقوده وبنودها */
  var order=[],g={};
  hits.forEach(function(h){
-  var k=h.c.sup||'';
-  if(!g[k]){g[k]={name:spSup(k).name||'—',code:spSup(k).code||'',items:[],tot:0};order.push(k)}
+  var s=spSup(h.c.sup)||{};
+  var k=dcQ(s.name||'')||('#'+(h.c.sup||''));
+  if(!g[k]){g[k]={name:s.name||'—',code:s.code||'',items:[],tot:0};order.push(k)}
   g[k].items.push(h)});
  order.forEach(function(k){
   var G=g[k];
