@@ -339,6 +339,10 @@ header.top{background:var(--pri2);background-image:none;box-shadow:0 1px 0 rgba(
 .dcT td.dcact .sm{display:inline-block}
 @media(min-width:1041px){.shell.dcshell{grid-template-columns:370px minmax(0,1fr)}}
 
+/* صف المورد في جدول العقود: الاسم مرة واحدة وتحته عقوده */
+.dcT tr.dcgrp td{background:#eaf2f7;border-top:1px solid #cbd9e3;font-size:12.5px;padding:7px 10px}
+.dcT tr.dcgrp td b{font-size:13px}
+
 </style>
 </head>
 <body>
@@ -1119,9 +1123,35 @@ function stView(){
  else body=kpiRow(d,t)+sections(d,t);
  return'<div class="shell">'+supAside()+'<main class="main">'+
    '<div class="bar"><div class="ttl">'+(d?esc(d.name||''):'كشف حساب مورد')+'</div>'+
-    '<div class="acts">'+(d?'<button class="sm" onclick="openStatement(A.sup,A.m,true)">تحديث</button><button class="sm" onclick="A.pv=!A.pv;render()">'+(A.pv?'رجوع للإدخال':'معاينة')+'</button><button class="sm pri" onclick="printSheet()">طباعة</button><button class="sm" onclick="pdfSt()">PDF</button><button class="sm" onclick="exportSt()">Excel</button><button class="sm pri" onclick="saveDoc()">حفظ</button>':'')+'</div></div>'+
-   (A.err?'<div class="card warnc">'+esc(A.err)+'</div>':'')+ns+body+
+    '<div class="acts">'+(d?'<button class="sm" onclick="openStatement(A.sup,A.m,true)">تحديث</button><button class="sm" onclick="A.pv=!A.pv;render()">'+(A.pv?'رجوع للإدخال':'معاينة')+'</button><button class="sm pri" onclick="printSheet()">طباعة</button><button class="sm" onclick="pdfSt()">PDF</button><button class="sm" onclick="exportSt()">Excel</button><button class="sm pri" onclick="saveDoc()">حفظ</button><button class="sm no" onclick="delmStart()">حذف المورد ونقل بياناته</button>':'')+'</div></div>'+
+   (A.err?'<div class="card warnc">'+esc(A.err)+'</div>':'')+delmCard()+ns+body+
   '</main></div>'}
+
+/* ---------- حذف مورد ونقل بياناته ---------- */
+function delmChips(){
+ var m=A.delm;if(!m)return'';
+ var q=upNorm(m.q||'');
+ var L=(A.sups||[]).filter(function(s){return s.id!=m.src}).filter(function(s){
+  return !q||upNorm(s.name||'').indexOf(q)>-1||upNorm(s.code||'').indexOf(q)>-1});
+ if(!L.length)return'<span class="hint">مفيش مورد بالاسم ده.</span>';
+ return L.slice(0,60).map(function(s){
+  return'<button class="sm'+(m.dst==s.id?' pri':'')+'" onclick="delmPick(\''+esc(s.id)+'\')">'+esc(s.name||'')+(s.code?' · '+esc(s.code):'')+'</button>'}).join(' ')}
+function delmCard(){
+ var m=A.delm;if(!m)return'';
+ var src=spSup(m.src),c=delmCounts(m.src),dst=m.dst?spSup(m.dst):null;
+ return'<div class="card warnc"><div class="hd">حذف مورد ونقل بياناته</div>'+
+  '<div class="hint">هتحذف: <b>'+esc(src.name||'')+(src.code?' · '+esc(src.code):'')+'</b> — كل اللي متسجل عليه هيتنقل على المورد اللي تختاره الأول، والأرقام في الكشوف ما بتتغيرش.</div>'+
+  '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">'+
+   '<span class="tag t-mut">'+c.st+' كشف</span><span class="tag t-mut">'+c.dc+' عقد</span>'+
+   '<span class="tag t-mut">'+c.chq+' شيك</span><span class="tag t-mut">'+c.mt+' مطابقة</span><span class="tag t-mut">'+c.cl+' مطالبة</span></div>'+
+  '<div class="row" style="margin-top:8px;gap:8px;align-items:center"><label class="mut">هيتنقل على</label>'+
+   '<input id="delm_q" class="spi" style="min-width:230px" autocomplete="off" placeholder="ابحث باسم المورد أو الكود" value="'+esc(m.q||'')+'" oninput="delmQ(this.value)">'+
+   (dst&&dst.name?'<span class="tag t-ok">'+esc(dst.name)+'</span>':'<span class="tag t-bad">اختار المورد اللي هينتقل عليه</span>')+'</div>'+
+  '<div class="row" id="delmchips" style="gap:6px;flex-wrap:wrap;margin-top:4px">'+delmChips()+'</div>'+
+  '<div class="row" style="margin-top:10px"><button class="pri" '+(dst&&dst.name?'':'disabled')+' onclick="delmRun()">نقل البيانات وحذف المورد</button>'+
+   ((c.st+c.dc+c.chq+c.mt+c.cl)===0?'<button class="sm no" onclick="delmBare()">حذف المورد (مفيش عليه أي بيانات)</button>':'')+
+   '<button class="sm" onclick="delmCancel()">إلغاء</button>'+
+   '<span class="hint">لو الموردين الاتنين لهم كشف في نفس الشهر، بيتدمجوا في كشف واحد والمجموع بيفضل زي ما هو.</span></div></div>'}
 
 /* ---------- تبويب المطالبة ---------- */
 function clView(){
@@ -1170,16 +1200,28 @@ function sections(d,t){
   (ret?'<tr class="tot"><td colspan="2">إجمالي المرتجعات</td><td class="n">'+f2(t.retAll)+'</td><td colspan="3"></td></tr>':'')+
   '</tbody></table></div><div class="row"><button class="sm pri" onclick="spAdd(\'ret\')">+ مرتجع</button></div></div>';
  var cds=d.cds.map(function(x){
-  return'<tr><td>'+spTxt('cds',x.k,'name',x.name,240,'بند الخصم (من العقد أو يدوي)')+
-   (x.dc?' <span class="tag t-ok">من العقد</span>':' <span class="tag t-mut">يدوي</span>')+'</td>'+
-   '<td>'+spInp('cds',x.k,'amt',x.amt,100)+'</td>'+
-   '<td class="c"><input type="checkbox" '+(cdTaxed(x)?'checked':'')+' onchange="cdTaxToggle(\''+x.k+'\')" title="عليه ضريبة"></td>'+
-   '<td>'+spInp('cds',x.k,'tax',cdTax(x),90)+'</td>'+
-   '<td class="n b">'+f2(cdTotal(x))+'</td><td>'+spDelBtn('cds',x.k)+'</td></tr>'}).join('');
+  var L=x.dc?cdRowLine(x):null,pct=!!(L&&L.unit=='pct');
+  var nameCell=x.dc
+   ?'<input class="spi" style="width:225px" value="'+esc(x.name||'')+'" onchange="cdLineSet(\''+x.k+'\',\'name\',this.value)" title="اسم البند — بيتعدل على العقد"> <span class="tag t-ok">من العقد</span>'
+   :spTxt('cds',x.k,'name',x.name,225,'بند الخصم (يدوي)')+' <span class="tag t-mut">يدوي</span>';
+  var amtCell=x.dc
+   ?(pct?'<span class="n">'+f2(x.amt)+'</span><div class="hint">النسبة من العقد</div>'
+        :'<input class="spi" style="width:100px" value="'+esc(String(spn(x.amt)))+'" onchange="cdLineSet(\''+x.k+'\',\'val\',this.value)" title="القيمة قبل الضريبة — بتتكتب على العقد">')
+   :spInp('cds',x.k,'amt',x.amt,100);
+  var taxCell=x.dc
+   ?'<td class="c"><input type="checkbox" checked disabled title="الضريبة بتتحسب أوتوماتيك من العقد"></td><td>'+f2(cdTax(x))+'</td>'
+   :'<td class="c"><input type="checkbox" '+(cdTaxed(x)?'checked':'')+' onchange="cdTaxToggle(\''+x.k+'\')" title="عليه ضريبة"></td><td>'+spInp('cds',x.k,'tax',cdTax(x),90)+'</td>';
+  var act=x.dc
+   ?'<button class="sm" onclick="cdLineOpen(\''+x.k+'\')" title="افتح العقد وعدّل البند">العقد</button> <button class="sm no" onclick="spDel(\'cds\',\''+x.k+'\')" title="استبعاد البند من الشهر ده — البند بيفضل في العقد">استبعاد</button>'
+   :spDelBtn('cds',x.k)+' <button class="sm" onclick="cdToContract(\''+x.k+'\')" title="حوّله لبند على عقد المورد">للعقد</button>';
+  return'<tr><td>'+nameCell+'</td>'+
+   '<td>'+amtCell+'</td>'+
+   taxCell+
+   '<td class="n b">'+f2(cdTotal(x))+'</td><td>'+act+'</td></tr>'}).join('');
  var cdsT='<div class="card"><div class="hd">4) الخصومات التعاقدية</div><div class="sc"><table class="spt"><thead><tr><th>بند الخصم</th><th>القيمة قبل الضريبة</th><th>عليه ضريبة</th><th>الضريبة</th><th>الإجمالي</th><th></th></tr></thead><tbody>'+
   (cds||'<tr><td colspan="6" class="mut">مفيش خصومات. اكتب بس البنود اللي في العقد فعلاً.</td></tr>')+
   (cds?'<tr class="tot"><td>الإجمالي</td><td class="n">'+f2(t.cdsVal)+'</td><td></td><td class="n">'+f2(t.cdsTax)+'</td><td class="n b">'+f2(t.cds)+'</td><td></td></tr>':'')+
-  '</tbody></table></div><div class="row"><button class="sm pri" onclick="spAdd(\'cds\')">+ بند خصم يدوي</button><span class="hint">الخصم اليدوي: اكتب قيمته قبل الضريبة، والضريبة بتتحسب أوتوماتيك بنسبة ضريبة فواتير الفترة'+((cdRate(d)>0)?' ('+f2(r2(cdRate(d)*100))+'%)':'')+' وتقدر تكتبها بإيدك — الإجمالي هو اللي بيتخصم.</span>'+
+  '</tbody></table></div><div class="row"><button class="sm pri" onclick="cdAddLine()">+ بند خصم على العقد</button><span class="hint">أي بند تضيفه هنا بيتضاف على عقد المورد نفسه وتلاقيه في شاشة «عقود الخصم» — بتعدله من أي مكان، مفيش بند بيتكتب مرتين. الضريبة بتتحسب أوتوماتيك بنسبة ضريبة فواتير الفترة'+((cdRate(d)>0)?' ('+f2(r2(cdRate(d)*100))+'%)':'')+'.</span>'+
   (dcBySup(d.sup).length?'<button class="sm" onclick="dcApplyNow()">تطبيق بنود العقود ('+dcLineCount(d.sup)+')</button>':'')+'</div>'+
   (function(){var pd=dcPending(d);if(!pd.length)return'';
     var due=pd.filter(function(x){return x.kind=='due'}),soon=pd.filter(function(x){return x.kind!='due'});
@@ -1674,6 +1716,14 @@ function spNewSup(){A.ns={name:'',code:'',phone:''};render()}
 function spSupSave(){
  var ns=A.ns||{},n=String(ns.name||'').trim();
  if(!n){toast('اكتب اسم المورد');return}
+ /* مفيش تكرار: لو المورد موجود بنفس الاسم أو الكود، بنختاره بدل ما نضيف نسخة تانية */
+ var nrm=function(x){return (typeof upNorm==='function')?upNorm(x):String(x||'').trim()};
+ var nk=nrm(n),ck=String(ns.code||'').trim().toLowerCase();
+ var dup=(A.sups||[]).filter(function(s){
+  if(nk&&nrm(s.name)===nk)return true;
+  var sc=String(s.code||'').trim().toLowerCase();
+  return !!(ck&&sc&&sc===ck)})[0];
+ if(dup){A.ns=null;toast('المورد «'+(dup.name||'')+'» موجود بالفعل — اختاره من القايمة بدل ما تضيفه تاني');render();return}
  var id='sp'+Date.now().toString(36);
  W('sups/'+id,{name:n,code:String(ns.code||'').trim(),phone:String(ns.phone||'').trim(),created:Date.now(),by:A.uid}).then(function(){
   A.sups.push({id:id,name:n,code:ns.code||'',phone:ns.phone||''});
@@ -1682,7 +1732,93 @@ function spSupSave(){
   aud('إضافة مورد',id,n,'مورد جديد');
   openStatement(id,A.m,true)
  },function(e){toast('تعذّر إضافة المورد'+((e&&e.code)?' ('+e.code+')':''))})}
-function setSup(id){A.sup=id;A.doc=null;A.pv=false;A.dcq='';openStatement(id,A.m,true)}
+function setSup(id){A.sup=id;A.doc=null;A.pv=false;A.dcq='';openStatement(id,A.m,true)}/* ---------- حذف مورد ونقل بياناته ---------- */
+function delmStart(){
+ if(!A.sup){toast('اختار المورد الأول');return}
+ var s=spSup(A.sup);
+ if(!s||!s.name){toast('اختار المورد الأول');return}
+ A.delm={src:A.sup,dst:'',q:''};render()}
+function delmQ(v){A.delm=A.delm||{};A.delm.q=String(v||'');
+ var box=document.getElementById('delmchips');if(box)box.innerHTML=delmChips()}
+function delmPick(id){A.delm=A.delm||{};A.delm.dst=id;render()}
+function delmCancel(){A.delm=null;render()}
+function delmCounts(src){
+ var st=0;Object.keys(A.all||{}).forEach(function(id){var d=A.all[id];if(d&&d.sup==src)st++});
+ return{st:st,
+  dc:(A.dc||[]).filter(function(x){return x.sup==src}).length,
+  chq:(A.cheques||[]).filter(function(x){return x.sup==src}).length,
+  mt:(A.mtc||[]).filter(function(x){return x.sup==src}).length,
+  cl:(A.claims||[]).filter(function(x){return x.sup==src}).length}}
+function delmBare(){
+ var m=A.delm;if(!m)return;
+ var c=delmCounts(m.src),S=spSup(m.src);
+ if((c.st+c.dc+c.chq+c.mt+c.cl)>0){toast('المورد عليه بيانات — اختار المورد اللي هينتقل عليها الأول');return}
+ if(!confirm('حذف المورد «'+(S.name||'')+'»؟ مفيش أي بيانات متسجلة عليه.'))return;
+ DEL('sups/'+m.src).then(function(){
+  A.sups=(A.sups||[]).filter(function(x){return x.id!=m.src});
+  A.grpCache={};A.bktCache={};A.balCache=null;
+  try{spBuildIdx()}catch(e){}
+  aud('حذف مورد',m.src,S.name||'','مفيش بيانات متسجلة عليه');
+  A.delm=null;A.doc=null;
+  A.sup=(A.sups[0]||{}).id||'';
+  toast('اتحذف «'+(S.name||'')+'»');
+  if(A.sup)openStatement(A.sup,A.m,true);else render()},
+ function(e){toast('تعذّر الحذف'+((e&&e.code)?' ('+e.code+')':''))})}
+function delmRun(){
+ var m=A.delm;if(!m||!m.src||!m.dst)return;
+ var src=m.src,dst=m.dst;
+ if(src==dst){toast('اختار مورد تاني');return}
+ var S=spSup(src),D=spSup(dst);
+ if(!S.name||!D.name){toast('المورد مش موجود');return}
+ var c=delmCounts(src);
+ if(!confirm('هيتنقل من «'+(S.name||'')+'» على «'+(D.name||'')+'»: '+c.st+' كشف و'+c.dc+' عقد و'+c.chq+' شيك و'+c.mt+' مطابقة و'+c.cl+' مطالبة.\nوبعد كده المورد «'+(S.name||'')+'» هيتحذف. الأرقام في الكشوف هتفضل زي ما هي.\nنكمل؟'))return;
+ var jobs=[],merged=0,moved=0;
+ Object.keys(A.all||{}).forEach(function(id){
+  var d=A.all[id];if(!d||d.sup!=src)return;
+  var tid=spId(dst,d.month),tgt=A.all[tid];
+  if(tgt&&tgt.sup==dst){
+   ['inv','grn','ret','cds','pay'].forEach(function(k){tgt[k]=(tgt[k]||[]).concat(d[k]||[])});
+   tgt.open=r2(spn(tgt.open)+spn(d.open));
+   if(!(tgt.claim&&tgt.claim.no)&&d.claim)tgt.claim=d.claim;
+   if(!(tgt.dn&&tgt.dn.no)&&d.dn)tgt.dn=d.dn;
+   if(!(tgt.sig&&tgt.sig.acc)&&d.sig)tgt.sig=d.sig;
+   tgt.updatedAt=Date.now();tgt.by=A.uid;
+   A.all[tid]=tgt;jobs.push(W('supst/'+tid,tgt));jobs.push(DEL('supst/'+id));
+   delete A.all[id];merged++;
+  }else{
+   var nd={};for(var k in d)nd[k]=d[k];
+   nd.id=tid;nd.sup=dst;nd.name=D.name||nd.name;nd.code=D.code||'';
+   nd.updatedAt=Date.now();nd.by=A.uid;
+   A.all[tid]=nd;delete A.all[id];
+   jobs.push(W('supst/'+tid,nd));jobs.push(DEL('supst/'+id));moved++}});
+ (A.dc||[]).forEach(function(x){if(x.sup!=src)return;
+  x.sup=dst;x.supName=D.name||'';
+  jobs.push(W('dc/'+x.id,{sup:dst,supName:x.supName},true))});
+ (A.cheques||[]).forEach(function(x){if(x.sup!=src)return;
+  x.sup=dst;x.supName=D.name||'';
+  jobs.push(W('cheques/'+x.id,{sup:dst,supName:x.supName},true))});
+ (A.mtc||[]).forEach(function(x){if(x.sup!=src)return;
+  x.sup=dst;x.supName=D.name||'';
+  jobs.push(W('mtc/'+x.id,{sup:dst,supName:x.supName},true))});
+ var keep=[];
+ (A.claims||[]).forEach(function(x){
+  if(x.sup!=src){keep.push(x);return}
+  var nid=clId(dst,x.from||'',x.to||'');
+  var ex=keep.filter(function(y){return y.id==nid})[0];
+  if(!ex){var nr={};for(var k in x)nr[k]=x[k];nr.id=nid;nr.sup=dst;keep.push(nr);jobs.push(W('claims/'+nid,nr))}
+  jobs.push(DEL('claims/'+x.id))});
+ A.claims=keep;
+ jobs.push(DEL('sups/'+src));
+ Promise.all(jobs).then(function(){
+  A.sups=(A.sups||[]).filter(function(x){return x.id!=src});
+  A.bktCache={};A.grpCache={};A.balCache=null;
+  try{spBuildIdx()}catch(e){}
+  A.sup=dst;A.doc=null;A.delm=null;
+  aud('حذف مورد ونقل بياناته',src,S.name||'','اتنقل على '+(D.name||'')+' — '+moved+' كشف منقول و'+merged+' مدموج، '+c.dc+' عقد، '+c.chq+' شيك، '+c.mt+' مطابقة، '+c.cl+' مطالبة');
+  toast('اتنقلت البيانات على «'+(D.name||'')+'» واتحذف «'+(S.name||'')+'»');
+  openStatement(dst,A.m,true)},
+ function(e){toast('في حفظ فشل'+((e&&e.code)?' ('+e.code+')':''));render()})}
+
 /* علامة الضريبة على بند الخصم */
 function cdTaxToggle(k){
  var f=spEntryFind('cds',k);if(!f)return;
@@ -2191,7 +2327,7 @@ function upPlanDocs(docs){
   var state=d.why?'bad':!old?'new':(upSameEntry(d.type,old.entry,d)?'dup':'upd');
   plan.push({key:'d'+ix,doc:d,old:old,
    sup:sup?{id:sup.id,name:sup.name||'',code:sup.code||'',isNew:false}
-    :{id:'',name:d.supName||('مورد '+(d.supCode||'')),code:d.supCode||'',isNew:true},
+    :{id:'',name:d.supName||('مورد '+(d.supCode||'')),code:d.supCode||'',isNew:false,need:1},
    state:state,
    move:!!(old&&old.month&&d.month&&old.month!=d.month)})});
  var dups=plan.filter(function(x){return fileDup[x.doc._dk]});
@@ -2209,7 +2345,7 @@ function upSum(){
   if(x.state=='dup')s.dup++;
   if(x.state=='upd')s.upd++;
   if(x.state=='bad')s.bad++;
-  if((x.state=='new'||x.state=='upd')&&x.sup.isNew)s.newSup++;
+  if((x.state=='new'||x.state=='upd')&&x.sup.need)s.newSup++;
   if((x.state=='new'||x.state=='upd')&&u.sel[x.key]){s.sel++;s.selTot+=spn(d.net);
    if(d.type=='ret')s.selRet+=spn(d.net);else s.selInv+=spn(d.net)}});
  s.net=r2(s.invTot-s.retTot);s.selTot=r2(s.selTot);s.selNet=r2(s.selInv-s.selRet);
@@ -2222,7 +2358,7 @@ function upView(){
    '<button class="pri sm" onclick="upPick()">اقرأ الملف</button>'+
    (u.name?'<span class="mut">الملف: '+esc(u.name)+'</span>':'')+
    (u.plan.length?'<button class="sm" onclick="upReset()">مسح</button>':'')+'</div>'+
-  '<div class="hint">بيقرا تقرير النظام زي اللي بتطبعه (HTML)، وكمان CSV و XLSX. كل مستند بيتحول لحركة في حساب مورده: «فاتورة شراء» = دائن بيزود اللي عليه، و«مردودات مشتريات» = مدين بيقلله. المورد بيتعرف بالكود الأول وبعدين بالاسم، ولو مش موجود بيتعمل مورد جديد. المستند اللي اترفع قبل كده بيتخطى.</div>'+
+  '<div class="hint">بيقرا تقرير النظام زي اللي بتطبعه (HTML)، وكمان CSV و XLSX. كل مستند بيتحول لحركة في حساب مورده: «فاتورة شراء» = دائن بيزود اللي عليه، و«مردودات مشتريات» = مدين بيقلله. المورد بيتعرف بالكود الأول وبعدين بالاسم، ولو مش موجود في موردينك بتختار المورد بنفسك من القايمة — البرنامج ما بيعملش مورد جديد لوحده. المستند اللي اترفع قبل كده بيتخطى.</div>'+
   (u.busy?'<div class="load"><div class="spin"></div>جاري قراءة الملف…</div>':'')+'</div>';
  var errCard=(u.errs&&u.errs.length)?'<div class="card warnc"><div class="hd">مش فاهم حاجات في الملف</div><ul class="upl">'+
    u.errs.map(function(e){return'<li>'+esc(e)+'</li>'}).join('')+'</ul></div>':'';
@@ -2232,7 +2368,7 @@ function upView(){
   sum='<div class="card"><div class="hd">ملخص القراءة</div><div class="upgrid">'+
    upCellS('مستندات',s.n)+upCellS('فواتير شراء',s.inv)+upCellS('مردودات',s.ret)+
    upCellS('جديد',s.n-s.dup-s.upd-s.bad)+upCellS('محدّث',s.upd)+upCellS('متخطى (مرفوع قبل كده)',s.dup)+
-   upCellS('موردين جداد',s.newSup)+upCellS('فيه مشاكل',s.bad)+
+   upCellS('من غير مورد (اختار)',s.newSup)+upCellS('فيه مشاكل',s.bad)+
    upCellS('إجمالي الفواتير',f2(s.invTot))+upCellS('إجمالي المردودات',f2(s.retTot))+
    upCellS('صافي الرفع (فواتير − مردودات)',f2(s.net),1)+
    (u.reportTotal==null?'':upCellS('إجمالي التقرير',f2(u.reportTotal))+(diff==null?'':upCellS('الفرق',f2(diff),Math.abs(diff)<0.005?2:3)))+
@@ -2247,10 +2383,11 @@ function upView(){
    var d=x.doc;
    var tag=x.state=='dup'?'<span class="tag t-mut">متخطى</span>':x.state=='bad'?'<span class="tag t-bad">فيه مشكلة</span>':
     x.state=='upd'?'<span class="tag t-warn">محدّث</span>':'<span class="tag t-ok">جديد</span>';
-   if(x.sup.isNew&&x.state!='dup')tag+=' <span class="tag t-warn">مورد جديد</span>';
+   if(x.sup.need&&x.state!='dup')tag+=' <span class="tag t-warn">اختار المورد</span>';
    var chk=(x.state=='new'||x.state=='upd')?'<input type="checkbox" '+(u.sel[x.key]?'checked':'')+' onchange="upSel(\''+x.key+'\',this.checked)">':'';
+   var supCell=x.sup.need?upSupSel(x):(esc(x.sup.name||'')+(x.sup.code?' <span class="mut">· '+esc(x.sup.code)+'</span>':''));
    return'<tr><td class="c">'+chk+'</td><td>'+tag+'</td>'+
-    '<td>'+esc(x.sup.name||'')+(x.sup.code?' <span class="mut">· '+esc(x.sup.code)+'</span>':'')+'</td>'+
+    '<td>'+supCell+'</td>'+
     '<td>'+(d.type=='ret'?'مردود':'فاتورة')+'</td><td>'+esc(d.num)+'</td>'+
     '<td dir="ltr">'+esc(d.date||'')+'</td><td dir="ltr">'+esc(d.month||'')+'</td>'+
     '<td class="n">'+(d.items.length||'-')+'</td>'+
@@ -2280,7 +2417,7 @@ function upView(){
   var d=u.done;
   done='<div class="card okc"><div class="hd">تم الرفع</div>'+
    '<div class="upgrid">'+upCellS('مستندات اترفعت',d.saved,1)+upCellS('فواتير',d.inv)+upCellS('مردودات',d.ret)+
-   upCellS('محدّث',d.upd||0)+upCellS('موردين جداد',d.newSup)+upCellS('إجمالي الرفع',f2(d.tot))+'</div>'+
+   upCellS('محدّث',d.upd||0)+upCellS('إجمالي الرفع',f2(d.tot))+'</div>'+
    (d.sups.length?'<div class="row" style="margin-top:8px">'+d.sups.map(function(x){
      return'<button class="sm" onclick="setSup(\''+esc(x.id)+'\');setNav(\'st\')">كشف '+esc(x.name)+'</button>'}).join(' ')+'</div>':'')+
    '</div>';
@@ -2310,6 +2447,21 @@ function upPick(){
   if(u.plan.length)aud('قراءة ملف فواتير','',file.name,(u.plan.length+' مستند'));
  },function(e){
   A.up.busy=0;A.up.errs=['تعذّر قراءة الملف: '+((e&&e.message)||'')];render()})}
+function upSupSel(x){
+ var L=(A.sups||[]).slice().sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')});
+ if(!L.length)return'<span class="tag t-bad">مفيش موردين — ضيف المورد الأول</span>';
+ return'<select class="spi" style="max-width:230px" onchange="upPickSup(\''+x.key+'\',this.value)">'+
+  '<option value="">اختار المورد…</option>'+
+  L.map(function(s){return'<option value="'+esc(s.id)+'">'+esc(s.name||'')+(s.code?' · '+esc(s.code):'')+'</option>'}).join('')+'</select>'}
+function upPickSup(k,id){
+ var u=A.up,x=(u.plan||[]).filter(function(y){return y.key==k})[0];
+ if(!x)return;
+ if(!id){x.sup={id:'',name:x.doc.supName||'',code:x.doc.supCode||'',isNew:false,need:1};u.sel[k]=false;render();return}
+ var s=(A.sups||[]).filter(function(y){return y.id==id})[0];
+ if(!s)return;
+ x.sup={id:s.id,name:s.name||'',code:s.code||'',isNew:false};
+ if(x.state!='dup')u.sel[k]=true;
+ render()}
 function upSel(k,v){A.up.sel[k]=!!v;render()}
 function upDet(k){A.up.det=k;render()}
 function upReset(){A.up=upBlank();render()}
@@ -2324,21 +2476,14 @@ function upConfirm(){
  var u=A.up;
  var sel=(u.plan||[]).filter(function(x){return (x.state=='new'||x.state=='upd')&&u.sel[x.key]});
  if(!sel.length){toast('مفيش مستندات جديدة أو معدّلة متحددة');return}
+ var noSup=sel.filter(function(x){return x.sup.need||!x.sup.id});
+ if(noSup.length){toast('فيه '+noSup.length+' مستند من غير مورد — اختار المورد من القايمة الأول');return}
  sel.sort(function(a,b){return (a.doc.date||'')<(b.doc.date||'')?-1:1});
  u.busy=1;u.errs=[];render();
  var out={saved:0,inv:0,ret:0,newSup:0,upd:0,moved:0,tot:0,sups:[]};
  (async function(){
   try{
-   /* 1) الموردين الجداد */
-   for(var i=0;i<sel.length;i++){
-    var p0=sel[i];
-    if(p0.sup.isNew){
-     var nid='sp'+Date.now().toString(36)+i;
-     await W('sups/'+nid,{name:p0.sup.name,code:p0.sup.code,phone:'',created:Date.now(),by:A.uid});
-     A.sups.push({id:nid,name:p0.sup.name,code:p0.sup.code,phone:''});
-     p0.sup.id=nid;p0.sup.isNew=false;out.newSup++;
-     aud('إضافة مورد من الرفع',nid,p0.sup.name,'كود '+p0.sup.code)}}
-   A.sups.sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')});
+   /* مفيش إنشاء موردين من الرفع: كل مستند لازم يكون متحدد على مورد من موردينه */
    /* 2) الكشوف المتأثرة */
    var stmts={},touched={};
    var getStmt=function(supId,m){
@@ -2413,6 +2558,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports={upParseReport:upP
 
 /* ===== بشاير هايبر ماركت — عقود الخصم على الموردين (عقد فيه أكتر من بند) ===== */
 function dcAll(){return A.dc||[]}
+function dcById(id){return (A.dc||[]).filter(function(c){return c.id==id})[0]||null}
 function dcBySup(sup){return dcAll().filter(function(c){return c.sup==sup})}
 function dcLineCount(sup){
  var n=0;dcBySup(sup).forEach(function(c){n+=dcLines(c).length});return n}
@@ -2604,6 +2750,108 @@ function dcBindPeriod(sup,from,to){
   var k=dcApply(b,true);
   if(k){n+=k;b.updatedAt=Date.now();b.by=A.uid;A.all[b.id]=b;W('supst/'+b.id,b)}});
  return n}
+/* ---------- الخصومات من شاشة المطالبة = بند على العقد (بيت واحدة) ---------- */
+/* البند اللي جاي من عقد: بنجيب بنوده الحقيقية من العقد نفسه */
+function cdRowLine(x){
+ var key=String((x&&x.dc)||''),cid=key.split('#')[0],lid=key.split('#')[1]||'';
+ var c=dcById(cid);if(!c)return null;
+ var arr=dcLines(c);
+ return arr.filter(function(L){return L.id==lid})[0]||arr[0]||null}
+/* عقد المورد الساري الشهر ده — ولو مفيش، بنعمل عقد سنة على المورد */
+function cdPickContract(sup,m){
+ var hit=dcBySup(sup).filter(function(c){return dcStatus(c,m)=='active'})[0];
+ if(hit)return{contract:hit,made:0};
+ var y=String(m||A.m).slice(0,4),nm=(spSup(sup).name||'');
+ var c={id:'dc'+Date.now().toString(36),sup:sup,supName:nm,name:'عقد خصم '+nm+' '+y,
+  from:y+'-01-01',to:y+'-12-31',active:1,src:'اتعمل من شاشة المطالبة',clause:'',note:'',lines:[],
+  createdAt:Date.now(),by:A.uid};
+ return{contract:c,made:1}}
+/* حفظ بند في العقد (إضافة أو تعديل) — نفس السجل اللي شاشة العقود بتقراه */
+function dcSaveLines(c,arr){
+ var rec={};for(var k in c)rec[k]=c[k];
+ rec.lines=arr;rec.updatedAt=Date.now();rec.by=A.uid;
+ var i=-1;for(var j=0;j<A.dc.length;j++)if(A.dc[j].id==c.id)i=j;
+ if(i>-1)A.dc[i]=rec;else A.dc.push(rec);
+ return W('dc/'+c.id,rec).then(function(){return rec})}
+/* + بند خصم من المطالبة: بيتضاف على عقد المورد أوتوماتيك */
+function cdAddLine(){
+ var d=A.doc;
+ if(!d||!d.sup){toast('اختار مورد الأول');return}
+ var m=String(d.month||A.m).slice(0,7);
+ var pick=cdPickContract(d.sup,m),c=pick.contract;
+ var L=dcBlankLine();
+ L.id='l'+Date.now().toString(36)+Math.floor(Math.random()*46656).toString(36);
+ L.kind='monthly';L.unit='amt';L.val=0;L.qty=1;L.cycle='m';L.apply='each';
+ L.name='بند خصم جديد';L.src='من شاشة المطالبة';
+ var arr=(pick.made?[]:dcLines(c)).concat([L]);
+ dcSaveLines(c,arr).then(function(){
+  d.cds=d.cds||[];
+  var key=dcLineKey(c,L),has=0;
+  d.cds.forEach(function(x){if(x.dc==key)has=1});
+  if(!has)d.cds.push({k:spKey('c'),name:dcLineName(L,c),amt:0,tax:0,taxed:1,taxAuto:1,dc:key,auto:1,
+   line:L.id||'',kind:L.kind||'monthly',date:(d.to||spEnd(d.month)),cycle:dcCycleOf(L),apply:dcApplyOf(L),
+   win:'',src:L.src||'',contract:c.name||''});
+  var n=dcApply(d);
+  saveBucketSoon(d);
+  aud('إضافة بند على العقد من المطالبة',c.id,L.name,'قيمة 0 — '+(pick.made?'عقد جديد':'عقد موجود'));
+  A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;
+  render();
+  toast(pick.made?'اتعمل عقد للمورد ده واتضاف عليه البند — اكتب قيمته':'البند اتضاف على عقد المورد — اكتب قيمته');
+ },function(e){toast('تعذّر إضافة البند'+((e&&e.code)?' ('+e.code+')':''))})}
+/* تعديل بند من المطالبة بيكتب على العقد نفسه — مفيش نسختين */
+function cdLineSet(k,f,v){
+ var fnd=spEntryFind('cds',k);if(!fnd)return;
+ var d=fnd.doc,r=fnd.entry;
+ if(!r.dc){spSet('cds',k,f,v);return}
+ var key=String(r.dc),cid=key.split('#')[0],lid=key.split('#')[1]||'';
+ var c=dcById(cid);if(!c)return;
+ var arr=dcLines(c),hit=null;
+ arr.forEach(function(L){if(L.id==lid)hit=L});
+ if(!hit)return;
+ if(f=='name')hit.name=String(v||'');
+ if(f=='val')hit.val=spn(v);
+ dcSaveLines(c,arr).then(function(){
+  cdRecalc(d,r,c,hit);
+  aud('تعديل بند عقد من المطالبة',cid,dcLineName(hit,c),dcValText(hit))})}
+function cdRecalc(d,r,c,L){
+ var m0=String(d.month||A.m).slice(0,7);
+ var w=dcLineWin(c,L,m0);
+ var fm=(w&&w.from)||m0,tm=(w&&w.to)||m0;
+ var base=(fm==tm)?d:dcAgg(d.sup,fm,tm);
+ r.name=dcLineName(L,c);
+ r.amt=dcValue(L,base);
+ if(cdTaxed(r))r.tax=cdDefTax(base,r.amt);
+ r.line=L.id||'';r.contract=c.name||'';
+ d.updatedAt=Date.now();d.by=A.uid;A.all[d.id]=d;
+ saveBucketSoon(d);
+ A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;
+ render()}
+/* فتح العقد من على السطر */
+function cdLineOpen(k){
+ var fnd=spEntryFind('cds',k);if(!fnd)return;
+ var r=fnd.entry;if(!r.dc){toast('البند ده مش من عقد');return}
+ dcEdit(String(r.dc).split('#')[0]);setNav('dc')}
+/* تحويل بند يدوي قديم لبند على العقد (نفس القيمة، للشهر ده) */
+function cdToContract(k){
+ var fnd=spEntryFind('cds',k);if(!fnd)return;
+ var d=fnd.doc,r=fnd.entry;
+ if(r.dc){toast('البند مربوط بالعقد بالفعل');return}
+ if(!confirm('«'+(r.name||'البند')+'» هيتحوّل لبند على عقد المورد بنفس القيمة ('+f2(r.amt)+')، ولسه على الشهر ده بس، والضريبة هتتحسب أوتوماتيك. نكمل؟'))return;
+ var m=String(d.month||A.m).slice(0,7);
+ var pick=cdPickContract(d.sup,m),c=pick.contract;
+ var L=dcBlankLine();
+ L.id='l'+Date.now().toString(36)+Math.floor(Math.random()*46656).toString(36);
+ L.kind='monthly';L.unit='amt';L.val=spn(r.amt);L.qty=1;L.cycle='m';L.apply='each';
+ L.name=String(r.name||'بند خصم');L.from=m+'-01';L.to=spEnd(m);L.src='محوّل من خصم يدوي';
+ var arr=(pick.made?[]:dcLines(c)).concat([L]);
+ dcSaveLines(c,arr).then(function(){
+  d.cds=(d.cds||[]).filter(function(x){return x.k!=k});
+  var n=dcApply(d);
+  saveBucketSoon(d);
+  aud('تحويل خصم يدوي لعقد',c.id,L.name,'قيمة '+f2(L.val));
+  A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;
+  render();toast('البند بقى على عقد المورد');
+ },function(e){toast('تعذّر التحويل'+((e&&e.code)?' ('+e.code+')':''))})}
 /* بنود مستحقة في الفترة ولسه ما نزلتش على الكشف */
 function dcPending(d){
  if(!d||!d.sup)return[];
@@ -2737,20 +2985,68 @@ function dcLineBlock(L,i){
   '<div class="row" style="margin-top:4px"><input id="'+p+'note" class="spi" style="width:100%" placeholder="ملاحظة / شرط إضافي" value="'+esc(L.note||'')+'" oninput="dcSetL('+i+',\'note\',this.value)"></div>'+
   (spn(L.val)==0?'<div class="hint" style="color:#b45309;margin-top:2px">القيمة فاضية — اكتب «غير محدد في العقد» في الملاحظة لو البند مش مقروء.</div>':'')+
   '</div>'}
+/* ---------- اختيار المورد بالبحث (من موردينه بس — مفيش إنشاء مورد من صورة) ---------- */
+function dcSupList(){
+ var q=dcQ(A.dcsq||'');
+ var L=(A.sups||[]).filter(function(s){
+  if(!q)return true;
+  return dcQ(s.name).indexOf(q)>-1||dcQ(s.code||'').indexOf(q)>-1});
+ return L.sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')})}
+function dcSupPick(){
+ var f=A.dcf||{},sel=spSup(f.sup),L=dcSupList();
+ var chosen=(sel&&sel.name)?('<span class="tag t-ok">'+esc(sel.name)+(sel.code?' · '+esc(sel.code):'')+'</span>'):'<span class="tag t-bad">مفيش مورد مختار</span>';
+ var rest=L.filter(function(s){return s.id!=f.sup});
+ var chips=rest.slice(0,60).map(function(s){
+  return'<button class="sm'+(f.sup==s.id?' pri':'')+'" onclick="dcPickSup(\''+esc(s.id)+'\')">'+esc(s.name||'')+(s.code?' · '+esc(s.code):'')+'</button>'}).join(' ');
+ if(!(A.sups||[]).length)chips='<span class="hint">مفيش موردين عندك لسه — ضيف المورد من شاشة الموردين الأول، وبعدها اربط العقد بيه.</span>';
+ else if(!L.length)chips='<span class="hint">مفيش مورد بالاسم ده في موردينك.</span>';
+ return'<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px;align-items:center">'+chosen+chips+'</div>'}
+function dcSupQ(v){A.dcsq=String(v||'');var el=document.getElementById('dcsuppick');if(el)el.innerHTML=dcSupPick()}
+function dcPickSup(id){A.dcsq='';A.dcf=dcNormForm(A.dcf);A.dcf.sup=id;render()}
+/* بنود جاهزة بنفس أنواع بنود عقوده — القيم فاضية وبيعبيها هو من العقد */
+function dcLineTemplate(){
+ A.dcf=dcNormForm(A.dcf);
+ var T=[
+  {kind:'instant',name:'خصم فوري نقدي',unit:'pct',cycle:'m',apply:'each'},
+  {kind:'monthly',name:'خصم الشيك',unit:'pct',cycle:'m',apply:'each'},
+  {kind:'monthly',name:'خصم مقابل استاندر شهرياً',unit:'amt',cycle:'m',apply:'each'},
+  {kind:'monthly',name:'تسويق إلكتروني',unit:'pct',cycle:'m',apply:'each'},
+  {kind:'target',name:'الهدف السنوي',unit:'pct',cycle:'y',apply:'once'},
+  {kind:'annual',name:'رسوم إدارية سنوية',unit:'amt',cycle:'y',apply:'once'},
+  {kind:'annual',name:'تكويد الأصناف',unit:'amt',cycle:'y',apply:'once'},
+  {kind:'annual',name:'افتتاحات فرع جديد',unit:'amt',cycle:'y',apply:'once'},
+  {kind:'monthly',name:'صنف جديد (تأكيد في الفاتورة)',unit:'amt',cycle:'m',apply:'each'},
+  {kind:'monthly',name:'استاندات / فلور أرضي',unit:'amt',cycle:'m',apply:'each'}];
+ var have={};
+ A.dcf.lines.forEach(function(L){var k=dcQ(L.name);if(k)have[k]=1});
+ A.dcf.lines=A.dcf.lines.filter(function(L){return String(L.name||'').trim()||spn(L.val)||spn(L.target)});
+ var add=0;
+ T.forEach(function(t){if(have[dcQ(t.name)])return;
+  var L=dcBlankLine();
+  L.kind=t.kind;L.name=t.name;L.unit=t.unit;L.cycle=t.cycle;L.apply=t.apply;
+  L.src='من العقد';L.note='اكتب القيمة من العقد';
+  A.dcf.lines.push(L);add++});
+ if(!A.dcf.lines.length)A.dcf.lines=[dcBlankLine()];
+ render();toast(add?('اتضاف '+add+' بند — اكتب القيم من العقد'):'البنود الجاهزة موجودة بالفعل')}
 function dcForm(){
  var f=dcNormForm(A.dcf||(A.dcf=dcBlankForm()));
- var sups=(A.sups||[]).map(function(s){return'<option value="'+esc(s.id)+'"'+(f.sup==s.id?' selected':'')+'>'+esc(s.name||'')+'</option>'}).join('');
  var lines=f.lines.map(function(L,i){return dcLineBlock(L,i)}).join('');
- return'<div class="card"><div class="hd">'+(f.id?'تعديل عقد':'عقد خصم جديد')+'</div>'+
-  '<div class="row"><label class="mut">المورد</label><select id="dcf_sup" class="spi" onchange="dcSetF(\'sup\',this.value,1)" style="width:100%">'+(sups||'<option value="">مفيش موردين</option>')+'</select></div>'+
+ var supName=(function(){var x=spSup(f.sup);return (x&&x.name)||''})();
+ return'<div class="card"><div class="hd">'+(f.id?'تعديل عقد':'عقد خصم جديد')+(supName?' — '+esc(supName):'')+'</div>'+
+  '<div class="row" style="margin-top:2px;align-items:center;flex-wrap:wrap;gap:8px">'+
+   '<label class="mut">المورد</label>'+
+   '<input id="dcf_supq" class="spi" style="flex:1;min-width:220px" autocomplete="off" placeholder="ابحث باسم المورد أو الكود واختار من موردينك" value="'+esc(A.dcsq||'')+'" oninput="dcSupQ(this.value)">'+
+  '</div>'+
+  '<div id="dcsuppick">'+dcSupPick()+'</div>'+
+  '<div class="hint" style="margin-top:2px">المورد ده هو صاحب العقد: كل بنود الخصم تحت بتتحسب عليه وعلى كشوفه — مش لكل بند مورد لوحده. وكل بند تضيفه من شاشة المطالبة بيوصل هنا أوتوماتيك.</div>'+
   '<div class="row" style="margin-top:6px"><input id="dcf_name" class="spi" style="width:100%" placeholder="اسم العقد (مثال: عقد كيدزكو التجاري 2026)" value="'+esc(f.name||'')+'" oninput="dcSetF(\'name\',this.value)"></div>'+
   '<div class="row" style="margin-top:6px"><label class="mut">من</label><input id="dcf_from" class="spi" type="date" style="width:120px" value="'+esc(f.from||'')+'" onchange="dcSetF(\'from\',this.value,1)">'+
    '<label class="mut">إلى</label><input id="dcf_to" class="spi" type="date" style="width:120px" value="'+esc(f.to||'')+'" onchange="dcSetF(\'to\',this.value,1)"></div>'+
   '<div class="row" style="margin-top:6px"><label class="mut"><input id="dcf_active" type="checkbox" '+(f.active===0?'':'checked')+' onchange="dcSetF(\'active\',this.checked?1:0,1)"> ساري</label></div>'+
   '<div class="row" style="margin-top:6px"><input id="dcf_src" class="spi" style="width:100%" placeholder="مرجع العقد (عقد كيدزكو 2026 — 4 صفحات — صورة 1 و 2)" value="'+esc(f.src||'')+'" oninput="dcSetF(\'src\',this.value)"></div>'+
   '<div class="row" style="margin-top:6px"><textarea id="dcf_clause" class="spi" rows="3" style="width:100%;resize:vertical" placeholder="نص العقد / ملحق الخصومات زي ما هو مكتوب" oninput="dcSetF(\'clause\',this.value)">'+esc(f.clause||'')+'</textarea></div>'+
-  (f.id?attRow('dc',f.id):'<div class="row" style="margin-top:6px"><span class="hint">ملف العقد (صورة أو PDF أو Word) بيتضاف بعد أول حفظ للعقد.</span></div>')+
-  '<div class="row" style="margin-top:8px;justify-content:space-between"><b style="font-size:13px">بنود الخصم ('+f.lines.length+')</b><button class="sm" onclick="dcLineAdd()">+ بند جديد</button></div>'+
+  '<div class="row" style="margin-top:8px;justify-content:space-between;flex-wrap:wrap;gap:6px"><b style="font-size:13px">بنود الخصم ('+f.lines.length+')</b>'+
+   '<span class="row" style="gap:6px"><button class="sm" onclick="dcLineTemplate()">بنود جاهزة من عقودك</button><button class="sm" onclick="dcLineAdd()">+ بند جديد</button></span></div>'+
   '<div id="dclines">'+lines+'</div>'+
   '<div class="row" style="margin-top:10px"><button class="pri" onclick="dcSave()">'+(f.id?'حفظ التعديل':'حفظ العقد')+'</button>'+
    (f.id?'<button class="sm" onclick="dcNew()">عقد جديد</button>':'')+'</div>'+
@@ -2820,25 +3116,41 @@ function dcResults(q){
   return String(a.name||'').localeCompare(String(b.name||''),'ar')});
  var hits=[];
  L.forEach(function(c){var m=dcMatch(c,q);if(m.hit)hits.push({c:c,where:m.where})});
- var rows=hits.map(function(h){
-  var c=h.c,st=dcStatus(c,A.m),ls=dcLines(c),md=dcMonthDoc(c.sup);
-  var tot=0,parts=[];
-  ls.forEach(function(x){
-   if(md){var s=dcSumStatus(c,x,md);if(s.f=='due')tot+=s.amt}
-   parts.push(dcLineChip(x,c))});
-  var chips=parts.slice(0,4).join(' ')+(parts.length>4?'<span class="mut" style="font-size:12px">+ '+(parts.length-4)+' بند</span>':'');
-  return'<tr><td style="white-space:normal;width:16%">'+esc(spSup(c.sup).name||'')+
-    (spSup(c.sup).code?'<div class="hint" style="margin-top:2px">'+esc(spSup(c.sup).code)+'</div>':'')+'</td>'+
-   '<td style="white-space:normal">'+esc(c.name||'—')+
-    '<div class="hint" style="margin-top:2px">'+ls.length+' بند'+(c.src?' · '+esc(c.src):'')+'</div>'+
-    '<div style="margin-top:4px">'+chips+'</div>'+
-    (h.where?'<div class="hint" style="margin-top:2px;color:#1d4ed8">مطابقة في '+esc(h.where)+'</div>':'')+'</td>'+
-   '<td class="c" style="white-space:nowrap;width:15%"><span dir="ltr">'+esc((c.from||'—')+' → '+(c.to||'—'))+'</span></td>'+
-   '<td style="width:7%">'+dcStatusTag(st)+'</td>'+
-   '<td class="n" style="width:10%">'+(md?(tot?f2(tot):'—'):'<span class="mut" style="font-size:11.5px">افتح الكشف</span>')+'</td>'+
-   '<td class="dcact" style="width:12%"><button class="sm" onclick="dcEdit(\''+c.id+'\')">تعديل</button> <button class="sm no" onclick="dcDel(\''+c.id+'\')">حذف</button></td></tr>'}).join('');
- var html='<table class="spt dcT"><thead><tr><th style="width:16%">المورد</th><th>العقد والبنود</th><th style="width:15%">الفترة</th><th style="width:7%">الحالة</th><th style="width:10%">مستحق الشهر</th><th style="width:12%"></th></tr></thead><tbody>'+
-  (rows||'<tr><td colspan="6" class="mut">'+(q?'مفيش عقد فيه «'+esc(A.dcq||'')+'» — جرّب حرفين من اسم المورد أو من نص البند.':'مفيش عقود لسه. اكتب عقد من على الشمال.')+'</td></tr>')+
+ /* تجميع تحت المورد: اسم المورد بيظهر مرة واحدة، وتحته عقوده وبنودها */
+ var order=[],g={};
+ hits.forEach(function(h){
+  var k=h.c.sup||'';
+  if(!g[k]){g[k]={name:spSup(k).name||'—',code:spSup(k).code||'',items:[],tot:0};order.push(k)}
+  g[k].items.push(h)});
+ order.forEach(function(k){
+  var G=g[k];
+  G.items.forEach(function(h){
+   var c=h.c,md=dcMonthDoc(c.sup);
+   if(!md)return;
+   dcLines(c).forEach(function(x){var st=dcSumStatus(c,x,md);if(st.f=='due')G.tot+=st.amt})})});
+ var rows=order.map(function(k){
+  var G=g[k];
+  var head='<tr class="dcgrp"><td colspan="5"><b>'+esc(G.name)+'</b>'+
+   (G.code?' <span class="mut" dir="ltr">'+esc(G.code)+'</span>':'')+
+   ' <span class="mut">· '+G.items.length+' عقد · مستحق الشهر: <b>'+f2(G.tot)+'</b></span></td></tr>';
+  var body=G.items.map(function(h){
+   var c=h.c,st=dcStatus(c,A.m),ls=dcLines(c),md=dcMonthDoc(c.sup);
+   var tot=0,parts=[];
+   ls.forEach(function(x){
+    if(md){var s=dcSumStatus(c,x,md);if(s.f=='due')tot+=s.amt}
+    parts.push(dcLineChip(x,c))});
+   var chips=parts.slice(0,4).join(' ')+(parts.length>4?'<span class="mut" style="font-size:12px">+ '+(parts.length-4)+' بند</span>':'');
+   return'<tr><td style="white-space:normal">'+esc(c.name||'—')+
+     '<div class="hint" style="margin-top:2px">'+ls.length+' بند'+(c.src?' · '+esc(c.src):'')+'</div>'+
+     '<div style="margin-top:4px">'+chips+'</div>'+
+     (h.where?'<div class="hint" style="margin-top:2px;color:#1d4ed8">مطابقة في '+esc(h.where)+'</div>':'')+'</td>'+
+    '<td class="c" style="white-space:nowrap;width:16%"><span dir="ltr">'+esc((c.from||'—')+' → '+(c.to||'—'))+'</span></td>'+
+    '<td style="width:8%">'+dcStatusTag(st)+'</td>'+
+    '<td class="n" style="width:11%">'+(md?(tot?f2(tot):'—'):'<span class="mut" style="font-size:11.5px">افتح الكشف</span>')+'</td>'+
+    '<td class="dcact" style="width:13%"><button class="sm" onclick="dcEdit(\''+c.id+'\')">تعديل</button> <button class="sm no" onclick="dcDel(\''+c.id+'\')">حذف</button></td></tr>'}).join('');
+  return head+body}).join('');
+ var html='<table class="spt dcT"><thead><tr><th>المورد / العقد والبنود</th><th style="width:16%">الفترة</th><th style="width:8%">الحالة</th><th style="width:11%">مستحق الشهر</th><th style="width:13%"></th></tr></thead><tbody>'+
+  (rows||'<tr><td colspan="5" class="mut">'+(q?'مفيش عقد فيه «'+esc(A.dcq||'')+'» — جرّب حرفين من اسم المورد أو من نص البند.':'مفيش عقود لسه. اكتب عقد من على الشمال.')+'</td></tr>')+
   '</tbody></table>';
  return{n:hits.length,html:html}}
 function dcView(){
