@@ -1384,9 +1384,9 @@ async function loadData(){
   A.mtc=[];mtc.docs.forEach(function(d){var x=d.data();x.id=d.id;A.mtc.push(x)});
  }catch(e){A.mtc=[]}
  try{
-  var pps=await FS.getDocs(FS.collection(DB,'clprep'));
-  A.prep=[];pps.docs.forEach(function(d){var x=d.data();if(x&&x.deleted)return;x.id=d.id;A.prep.push(x)});
-  A.prep.sort(function(a,b){return String(a.date||'').localeCompare(String(b.date||''))});
+  /* مواعيد تحضير المطالبات بتتخزن جوه acfg/main (مسار مسموح في القواعد) */
+  var pd=await FS.getDoc(FS.doc(DB,'acfg/main'));
+  A.prep=prepFromAcfg(pd&&pd.exists()?pd.data():null);
  }catch(e){A.prep=[]}
  try{
   var cls=await FS.getDocs(FS.collection(DB,'claims'));
@@ -3522,9 +3522,18 @@ function dcDel(id){
 
 /* ===== بشاير هايبر ماركت — تحضير مطالبات الموردين (جدول مواعيد استلام المطالبات) ===== */
 function prepAll(){return A.prep||(A.prep=[])}
+/* مواعيد التحضير بتتقرا من خريطة prep جوه acfg/main */
+function prepFromAcfg(c){
+ var out=[],pm=c&&c.prep;
+ if(pm&&typeof pm=='object'){for(var k in pm){var x=pm[k];if(!x||x.deleted)continue;x.id=k;out.push(x)}}
+ out.sort(function(a,b){return String(a.date||'').localeCompare(String(b.date||''))});
+ return out}
 /* حفظ آمن: لو الحفظ فشل، الشاشة تفضل شغالة */
 function prepSave(id,data,merge){
- try{return W('clprep/'+id,data,merge?{merge:true}:undefined)||Promise.resolve()}
+ try{
+  /* كل المواعيد بتتحفظ في خريطة واحدة جوه acfg/main — مسار مسموح، مفيش حاجة تتعمل deploy */
+  var m={};(A.prep||[]).forEach(function(r){if(r&&r.id)m[r.id]=r});
+  return W('acfg/main',{prep:m},{merge:true})||Promise.resolve()}
  catch(e){return Promise.reject(e)}}
 function prepById(id){return prepAll().filter(function(x){return x.id==id})[0]||null}
 function prepId(sup,from,to){return String(sup)+'__'+String(from)+'__'+String(to)}
@@ -3574,7 +3583,7 @@ function prepCounts(){
  return o}
 /* ---------- إضافة موعد ---------- */
 function prepNew(){
- A.prepf={sup:'',sups:[],from:A.m+'-01',to:spEnd(A.m),date:prepToday(),deliver:prepToday(),note:''};
+ A.prepf={sup:'',sups:[],month:A.m,from:A.m+'-01',to:spEnd(A.m),date:prepToday(),deliver:prepToday(),note:''};
  A.prepq='';render()}
 function prepSupQ(v){A.prepq=String(v||'');var el=document.getElementById('preppick');if(el)el.innerHTML=prepSupPick()}
 function prepSupPick(){
@@ -3607,7 +3616,14 @@ function prepPickSup(id){
  if(f.sups.length){f.sup=f.sups[0].id;f.supName=f.sups[0].name}
  else {f.sup='';f.supName=''}
  A.prepq='';render()}
-function prepSetF(f,v){A.prepf=A.prepf||{};A.prepf[f]=v}
+function prepSetF(f,v){A.prepf=A.prepf||{};A.prepf[f]=v;if(f=='from'||f=='to')A.prepf.month=''}
+/* اختيار الشهر بيملا الفترة كلها — وأي تعديل يدوي بعد كده على التواريخ هو اللي يمشي */
+function prepSetMonth(v){
+ var f=A.prepf=A.prepf||{};
+ var m=String(v||'').slice(0,7);
+ if(!m){f.month='';render();return}
+ f.month=m;f.from=m+'-01';f.to=spEnd(m);
+ render()}
 function prepAdd(){
  var f=A.prepf||{};
  var ids=(f.sups&&f.sups.length)?f.sups.map(function(x){return x.id}):(f.sup?[f.sup]:[]);
@@ -3692,7 +3708,6 @@ function prepDel(id){
  var r=prepById(id);if(!r)return;
  A.prep=prepAll().filter(function(x){return x.id!=id});
  prepSave(id,{deleted:1},1).then(null,function(){});
- try{FS.deleteDoc(FS.doc(DB,'clprep/'+id))}catch(e){}
  aud('حذف موعد مطالبة',r.sup,r.supName,'فترة '+r.from+' → '+r.to);
  render();toast('الموعد اتشال')}
 /* فتح المطالبة المحضّرة */
@@ -3831,6 +3846,8 @@ function prepView(){
    prepChips()+
    '<div id="preppick">'+prepSupPick()+'</div>'+
    '<div class="row" style="margin-top:6px"><label class="mut">الفترة اللي هتقفل</label>'+
+    '<label class="mut">الشهر</label>'+
+    '<input type="month" class="spi" dir="ltr" style="width:150px" value="'+esc(f.month||String(f.from||'').slice(0,7)||'')+'" onchange="prepSetMonth(this.value)">'+
     'من '+dtBox('prep_from',f.from,"prepSetF('from',v)")+
     ' إلى '+dtBox('prep_to',f.to,"prepSetF('to',v)")+'</div>'+
    '<div class="row" style="margin-top:6px"><label class="mut">تاريخ استلام المطالبة</label>'+
