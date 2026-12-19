@@ -1250,6 +1250,7 @@ function invView(){
   '<button class="sm" onclick="exportInv()">Excel</button> <button class="sm" onclick="invClose()">رجوع للكشف</button></span></div>'+
   '<div class="row" style="margin-top:8px"><label class="mut"><input type="checkbox" '+(invTaxed(r)?'checked':'')+' onchange="invTaxedToggle(\''+r.k+'\')"> عليها ضريبة</label>'+
    '<span class="hint">شيل العلامة لو الفاتورة بدون ضريبة: ضريبتها بتتشال من المطالبة والكشف وأساس بنود العقد.</span></div>'+
+  attRow('inv',r.k)+
   '<div style="margin-top:10px">'+invHTML(c.d,r)+'</div></div>'}
 
 /* ---------- الشيكات ---------- */
@@ -1490,6 +1491,107 @@ function saveBucketSoon(doc){
   W('supst/'+doc.id,doc).then(function(){A.all[doc.id]=doc;A.balCache=null;spBuildIdx();
     A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;paint()},
    function(e){toast('تعذّر الحفظ'+((e&&e.code)?' ('+e.code+')':''))})},800)}
+/* ---------- مرفقات الفواتير والعقود (صورة / PDF / Word) ----------
+   المرجع بيتخزن مع السجل نفسه (att:{name,type,size,url,path}).
+   الرفع الفعلي بيتفعّل لما Firebase Storage يتظبط. */
+var ATT_ON=true;
+var ATT_MAX=700000;   /* أقصى حجم للملف بعد الضغط — البايت بيتحول base64 بحد أقصى 1 ميجا للمستند */
+function attDocId(kind,refId){return kind+'_'+refId}
+/* المرجع بيتحفظ مع السجل نفسه: {name,type,size,at,path} — ولو رجع url (تخزين خارجي) بيفتح منه */
+function attOf(kind,id){
+ if(kind=='inv'){
+  var fnd=(typeof spEntryFind=='function')?spEntryFind('inv',id):null;
+  if(fnd)return fnd.entry.att||null;
+  var d=A.doc;if(!d)return null;
+  var r=(d.inv||[]).filter(function(x){return x.k==id})[0];
+  return r?(r.att||null):null}
+ if(kind=='dc'){
+  var c=(typeof dcById=='function')?dcById(id):null;
+  return c?(c.att||null):null}
+ return null}
+function attLabel(kind){return kind=='dc'?'العقد':'الفاتورة'}
+function attMetaSet(kind,refId,meta){
+ if(kind=='inv'){
+  var fnd=spEntryFind('inv',refId);if(!fnd)return;
+  fnd.entry.att=meta;A.all[fnd.doc.id]=fnd.doc;saveBucketSoon(fnd.doc);
+  A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;return}
+ if(kind=='dc'){
+  var c=(typeof dcById=='function')?dcById(refId):null;if(!c)return;
+  c.att=meta;W('dc/'+c.id,{att:meta},true)}}
+/* ضغط الصور: أطول ضلع ~1600px وجودة بتقل لحد ما الحجم يبقى مناسب */
+function attCompress(img){
+ var sizes=[1600,1300,1100,900],qs=[0.85,0.75,0.65,0.55,0.45,0.38];
+ for(var si=0;si<sizes.length;si++){
+  var sc=Math.min(1,sizes[si]/Math.max(img.width||1,img.height||1));
+  var w=Math.max(1,Math.round((img.width||1)*sc)),h=Math.max(1,Math.round((img.height||1)*sc));
+  var cv=document.createElement('canvas');cv.width=w;cv.height=h;
+  var ctx=cv.getContext('2d');
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);
+  for(var qi=0;qi<qs.length;qi++){
+   var d=cv.toDataURL('image/jpeg',qs[qi]);
+   var b=d.split(',')[1]||'';
+   var bytes=Math.round(b.length*3/4);
+   if(bytes<=ATT_MAX)return {type:'image/jpeg',size:bytes,data:b,w:w,h:h}}}
+ return null}
+function attPrep(f){
+ return new Promise(function(res,rej){
+  var isImg=/^image\//.test(f.type||'')||/\.(jpe?g|png|webp|heic|bmp)$/i.test(f.name||'');
+  if(!isImg){
+   if(f.size>ATT_MAX)return rej(new Error('الملف حجمه '+Math.round(f.size/1024)+' ك.ب — أكبر من المسموح. صوّر الفاتورة بالموبايل وارفع الصورة بدل الملف ده'));
+   var fr=new FileReader();
+   fr.onload=function(){res({type:f.type||'application/octet-stream',size:f.size,data:String(fr.result).split(',')[1]||''})};
+   fr.onerror=function(){rej(new Error('تعذّر قراءة الملف'))};
+   fr.readAsDataURL(f);return}
+  var img=new Image(),url=URL.createObjectURL(f);
+  img.onload=function(){
+   try{var out=attCompress(img);URL.revokeObjectURL(url);
+    if(!out)return rej(new Error('الصورة كبيرة جدًا حتى بعد الضغط — جرّب صورة أصغر أو أوضح'));
+    res(out)}catch(e){rej(new Error('تعذّر تجهيز الصورة'))}};
+  img.onerror=function(){URL.revokeObjectURL(url);rej(new Error('الملف مش صورة مقروءة'))};
+  img.src=url})}
+function attPick(kind,refId,el){
+ if(!ATT_ON){if(el)el.value='';toast('تخزين الملفات مش مفعّل');return}
+ var f=el&&el.files&&el.files[0];if(!f)return;
+ toast('جاري تجهيز الملف…');
+ attPrep(f).then(function(out){
+  var path=attDocId(kind,refId);
+  var meta={name:f.name||'ملف',type:out.type,size:out.size,at:Date.now(),by:A.uid,path:path,
+   w:out.w||0,h:out.h||0};
+  return W('att/'+path,{kind:kind,refId:refId,sup:A.sup||'',name:meta.name,type:meta.type,size:meta.size,
+   data:out.data,at:meta.at,by:A.uid}).then(function(){
+   attMetaSet(kind,refId,meta);render();
+   aud('رفع ملف '+(kind=='dc'?'عقد':'فاتورة'),refId,meta.name,Math.round(meta.size/1024)+' ك.ب');
+   toast('اترفع «'+meta.name+'» واتربط ب'+attLabel(kind))})
+ },function(e){toast((e&&e.message)||'تعذّر تجهيز الملف')}).then(function(){if(el)el.value=''})}
+function attBlobURL(d){
+ var bin=atob(d.data||''),arr=new Uint8Array(bin.length);
+ for(var i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+ return URL.createObjectURL(new Blob([arr],{type:d.type||'application/octet-stream'}))}
+function attOpen(kind,refId){
+ var a=attOf(kind,refId);
+ if(!a){toast('مفيش ملف مرفوع لـ'+attLabel(kind)+' دي — ارفع صورة أو PDF أو Word الأول');return}
+ if(a.url){try{window.open(a.url,'_blank','noopener')}catch(e){location.href=a.url}return}
+ FS.getDoc(FS.doc(DB,'att/'+(a.path||attDocId(kind,refId)))).then(function(sn){
+  if(!sn.exists()){toast('الملف مش موجود في قاعدة البيانات');return}
+  var d=sn.data()||{};
+  var u=attBlobURL(d);
+  if(/^(image|application\/pdf)/.test(d.type||''))window.open(u,'_blank','noopener');
+  else{var el=document.createElement('a');el.href=u;el.download=a.name||'file';el.click()}
+ },function(){toast('تعذّر فتح الملف')})}
+function attThumb(kind,id){
+ var a=attOf(kind,id);
+ if(!a)return'';
+ if(a.url&&/^image\//.test(a.type||''))return'<img src="'+esc(a.url)+'" alt="" style="max-height:120px;border:1px solid #dbe2e8;border-radius:6px;margin-top:6px">';
+ return'<div class="hint" style="margin-top:4px">صورة مصغّرة تظهر بعد الفتح: <b>'+esc(a.name||'')+'</b> ('+Math.round((a.size||0)/1024)+' ك.ب)</div>'}
+function attRow(kind,id){
+ var a=attOf(kind,id),has=!!a;
+ return'<div class="row" style="margin-top:8px;flex-wrap:wrap;align-items:center">'+
+  '<span class="mut">ملف '+attLabel(kind)+' الأصلي:</span>'+
+  (has?'<span class="tag t-ok">'+esc(a.name||'ملف')+'</span>':'<span class="tag t-mut">مفيش ملف مرفوع</span>')+
+  '<button class="sm'+(has?' pri':'')+'" onclick="attOpen(\''+kind+'\',\''+id+'\')">'+(kind=='dc'?'فتح العقد':'فتح الفاتورة')+'</button>'+
+  '<input type="file" accept="image/*,.pdf,.doc,.docx" style="max-width:210px" onchange="attPick(\''+kind+'\',\''+id+'\',this)"'+(ATT_ON?'':' disabled')+'>'+
+  '<span class="hint">'+(ATT_ON?'ارفع صورة أو PDF أو Word — الصورة بتتصغّر أوتوماتيك (أطول ضلع 1600px) وتتخزن مع '+attLabel(kind)+'.':'التخزين مش مفعّل.')+'</span></div>'+
+  attThumb(kind,id)}
 /* ---------- تعديل الكشف ---------- */
 function spSet(kind,k,f,val){
  var fnd=spEntryFind(kind,k);
@@ -2647,6 +2749,7 @@ function dcForm(){
   '<div class="row" style="margin-top:6px"><label class="mut"><input id="dcf_active" type="checkbox" '+(f.active===0?'':'checked')+' onchange="dcSetF(\'active\',this.checked?1:0,1)"> ساري</label></div>'+
   '<div class="row" style="margin-top:6px"><input id="dcf_src" class="spi" style="width:100%" placeholder="مرجع العقد (عقد كيدزكو 2026 — 4 صفحات — صورة 1 و 2)" value="'+esc(f.src||'')+'" oninput="dcSetF(\'src\',this.value)"></div>'+
   '<div class="row" style="margin-top:6px"><textarea id="dcf_clause" class="spi" rows="3" style="width:100%;resize:vertical" placeholder="نص العقد / ملحق الخصومات زي ما هو مكتوب" oninput="dcSetF(\'clause\',this.value)">'+esc(f.clause||'')+'</textarea></div>'+
+  (f.id?attRow('dc',f.id):'<div class="row" style="margin-top:6px"><span class="hint">ملف العقد (صورة أو PDF أو Word) بيتضاف بعد أول حفظ للعقد.</span></div>')+
   '<div class="row" style="margin-top:8px;justify-content:space-between"><b style="font-size:13px">بنود الخصم ('+f.lines.length+')</b><button class="sm" onclick="dcLineAdd()">+ بند جديد</button></div>'+
   '<div id="dclines">'+lines+'</div>'+
   '<div class="row" style="margin-top:10px"><button class="pri" onclick="dcSave()">'+(f.id?'حفظ التعديل':'حفظ العقد')+'</button>'+
@@ -2751,6 +2854,7 @@ function dcView(){
   '<div class="bar"><div class="ttl">عقود الخصم على الموردين</div>'+
    '<div class="acts"><input id="dcq" class="spi" style="width:280px" autocomplete="off" placeholder="ابحث باسم المورد أو نص بند العقد" value="'+esc(A.dcq||'')+'" oninput="dcSetQ(this.value)">'+
    '<span class="mut">الشهر: <span dir="ltr">'+esc(A.m)+'</span></span></div></div>'+
+  seedCard()+
   '<div class="card"><div class="hd" id="dchd">العقود'+(q?(' — نتائج البحث ('+res.n+')'):'')+'</div><div class="sc" id="dcres">'+res.html+'</div></div>'+
   '<div class="card"><div class="hd">المستحق من العقود في <span dir="ltr">'+esc(A.m)+'</span></div><div class="row"><span class="mut">بنود مستحقة الشهر ده: <b>'+dueN+'</b></span><span class="mut">إجمالي الخصومات: <b>'+f2(dueT)+'</b></span>'+
    (noDoc?'<span class="mut" style="font-size:12px">'+noDoc+' عقد لسه كشف شهرهم ما اتفتحش — افتح الكشف عشان يتحسب.</span>':'')+
@@ -2834,6 +2938,51 @@ function dcDel(id){
   if(A.dcf&&A.dcf.id==id)A.dcf=dcBlankForm();
   render();toast('تم الحذف');
   aud('حذف عقد خصم',c.sup,c.name||'')},function(){toast('تعذّر الحذف')})}
+
+/* ===== بشاير هايبر ماركت — إدخال الموردين والعقود الحقيقية المستخرجة من صور العقود ===== */
+/* البيانات دي متسجلة زي ما هي في العقود اللي ربيع بعتها (صور 2026) — مفيش تخمين:
+   أي خانة فاضية أو كتابة يد مش مقروءة مكتوب في ملاحظتها «غير محدد في العقد». */
+var SEED_SUPS=[
+ {id:'spk1',name:'كيدزكو',code:'KYD',phone:''},
+ {id:'spk2',name:'الزياد للتجارة والتوزيع (دريم)',code:'DRM',phone:''},
+ {id:'spk3',name:'بيراميدز للتجميل (نيفيا)',code:'NIV',phone:''}];
+var SEED_DC=[{"id": "k4", "sup": "spk1", "name": "عقد كيدزكو التجاري 2026", "from": "2026-01-01", "to": "2026-12-31", "active": 1, "src": "عقد كيدزكو 2026 — صورة 1 + ملحق تفاصيل العقد 2026 (صورة 2)", "clause": "عقد تجاري بين كيدزكو وبشاير هايبر ماركت لمدة سنة من 1/1/2026 إلى 31/12/2026. ملحق تفاصيل العقد 2026 بيحدد الخصومات والحوافز.", "lines": [{"id": "l1", "kind": "instant", "name": "خصم فوري نقدي", "unit": "pct", "val": 0, "base": "gross", "cycle": "m", "apply": "each", "src": "ملحق — صف «خصم فوري نقدي»", "note": "غير محدد في العقد — خانة القيمة فاضية (الحافز مكتوب «نقدي»)"}, {"id": "l2", "kind": "monthly", "name": "خصم الشيك", "unit": "pct", "val": 0, "base": "gross", "cycle": "m", "apply": "each", "src": "ملحق — صف «خصم الشيك»", "note": "غير محدد في العقد — الخانة فاضية"}, {"id": "l3", "kind": "monthly", "name": "خصم مقابل استاندار شهرياً", "unit": "amt", "val": 500, "qty": 1, "cycle": "m", "apply": "each", "src": "ملحق — صف «خصم مقابل استاندار»", "note": "حافز 500 شهرياً"}, {"id": "l4", "kind": "monthly", "name": "تسويق إلكتروني", "unit": "pct", "val": 1, "base": "gross", "cycle": "m", "apply": "each", "src": "ملحق — صف «تسويق إلكتروني»"}, {"id": "l5", "kind": "target", "name": "الهدف السنوي (شهري / ربع سنوي / سنوي)", "unit": "pct", "val": 0, "base": "gross", "cycle": "y", "apply": "once", "target": 0, "src": "ملحق — صف «الهدف السنوي»", "note": "غير محدد في العقد — خانات الهدف فاضية"}, {"id": "l6", "kind": "annual", "name": "رسوم إدارية سنوية", "unit": "amt", "val": 15000, "qty": 1, "cycle": "y", "apply": "once", "src": "ملحق — صف «رسوم ادارية سنوية»"}, {"id": "l7", "kind": "annual", "name": "تكويد الأصناف", "unit": "amt", "val": 0, "qty": 1, "cycle": "y", "apply": "once", "src": "ملحق — صف «تكويد الأصناف»", "note": "غير محدد في العقد"}, {"id": "l8", "kind": "annual", "name": "افتتاحات فرع جديد", "unit": "amt", "val": 0, "qty": 1, "cycle": "y", "apply": "once", "src": "ملحق — صف «افتتاحات فرع جديد»", "note": "غير محدد في العقد"}, {"id": "l9", "kind": "monthly", "name": "صنف جديد (تأكيد في الفاتورة)", "unit": "amt", "val": 200, "qty": 1, "cycle": "m", "apply": "each", "src": "ملحق — صف «صنف جديد»", "note": "بشرط وجود أكثر من 10 أصناف في الفاتورة — 2,000 لكاملة / 3,000 للصورة"}, {"id": "l10", "kind": "monthly", "name": "استاندات / فلور أرضي", "unit": "amt", "val": 0, "qty": 1, "cycle": "m", "apply": "each", "src": "ملحق — صف «استاندات / فلور ارضي»", "note": "بالاتفاق"}]}, {"id": "k5", "sup": "spk2", "name": "عقد دريم — كبار العملاء 2026", "from": "2026-01-01", "to": "2026-12-31", "active": 1, "src": "عقد دريم 2026 — صورة 1 + صورة 2", "clause": "عقد بين الزياد للتجارة والتوزيع (وكيل معتمد لشركة دريم مشرق) وبشاير هايبر ماركت لمدة سنة من 1/1/2026. الخصومات والحوافز: 2% فوري + حوافز إعلانية وشهرية + 1% سنوي بشرط الهدف.", "lines": [{"id": "l1", "kind": "instant", "name": "خصم كبار العملاء 2%", "unit": "pct", "val": 2, "base": "gross", "cycle": "m", "apply": "each", "src": "بند 1"}, {"id": "l2", "kind": "annual", "name": "صور مجلة (400 ج للصورة)", "unit": "amt", "val": 400, "qty": 36, "cap": 14400, "cycle": "y", "apply": "once", "src": "بند 2", "note": "بحد أقصى 36 صورة / 14,400 ج خلال مدة التعاقد"}, {"id": "l3", "kind": "monthly", "name": "لوحة إعلانية مضيئة بطول الممر", "unit": "amt", "val": 1600, "qty": 1, "cycle": "m", "apply": "each", "src": "بند 3", "note": "19,200 ج سنوياً"}, {"id": "l4", "kind": "monthly", "name": "إيجار استاند", "unit": "amt", "val": 750, "qty": 1, "cycle": "m", "apply": "each", "src": "بند 4", "note": "9,000 ج سنوياً"}, {"id": "l5", "kind": "monthly", "name": "حافز رف شهري 1%", "unit": "pct", "val": 1, "base": "gross", "cycle": "m", "apply": "each", "src": "بند 5", "note": "مقابل مساحات ورفوف"}, {"id": "l6", "kind": "monthly", "name": "فلورات ثابتة (300 ج للفلور)", "unit": "amt", "val": 300, "qty": 2, "cap": 600, "cycle": "m", "apply": "each", "src": "بند 6", "note": "بحد أقصى 2 فلور شهرياً — بشرط بناء الفلورات في الفروع"}, {"id": "l7", "kind": "target", "name": "خصم سنوي إضافي 1%", "unit": "pct", "val": 1, "base": "gross", "cycle": "y", "apply": "once", "target": 1929825, "src": "بند 7", "note": "يستحق عند نهاية سنة التعاقد بشرط تحقيق الهدف السنوي 1,929,825 ج — ولا يُستحق عند عدم الوصول"}]}, {"id": "k7", "sup": "spk3", "name": "عقد نيفيا — كبار عملاء سوبر ماركت (A) 2026", "from": "2026-01-01", "to": "2026-12-31", "active": 1, "src": "عقد نيفيا 2026 — صفحة 2 (تفاصيل الخصومات والحوافز)", "clause": "تفاصيل الخصومات والحوافز المقدمة لشركة بشاير هايبر ماركت — 5% خصم فاتورة + 5% خصم مقابل جدولة + تكويد صنف جديد 250 + صورة مجلة 500 + صفحة كاملة 3,000 + حافز ربع سنوي 1% + حافز سنوي 1% بشرط الهدف السنوي 400,000.", "lines": [{"id": "l1", "kind": "instant", "name": "خصم فاتورة 5%", "unit": "pct", "val": 5, "base": "gross", "cycle": "m", "apply": "each", "src": "أولاً — طرق العرض", "note": "تخصم على الفاتورة مباشرة"}, {"id": "l2", "kind": "monthly", "name": "خصم مقابل جدولة 5%", "unit": "pct", "val": 5, "base": "gross", "cycle": "m", "apply": "each", "src": "أولاً — طرق العرض", "note": "تخصم بالشعار شهرياً"}, {"id": "l3", "kind": "monthly", "name": "تكويد صنف جديد", "unit": "amt", "val": 250, "qty": 1, "cycle": "m", "apply": "each", "src": "أولاً — طرق العرض"}, {"id": "l4", "kind": "annual", "name": "صورة مجلة", "unit": "amt", "val": 500, "qty": 1, "cycle": "y", "apply": "once", "src": "أولاً — طرق العرض", "note": "بالاتفاق"}, {"id": "l5", "kind": "annual", "name": "صفحة كاملة", "unit": "amt", "val": 3000, "qty": 1, "cycle": "y", "apply": "once", "src": "أولاً — طرق العرض", "note": "بالاتفاق"}, {"id": "l6", "kind": "target", "name": "حافز الربع الأول 1%", "unit": "pct", "val": 1, "base": "gross", "target": 60000, "cycle": "q", "apply": "once", "from": "2026-01-01", "to": "2026-03-31", "src": "ثانياً — الأهداف المالية"}, {"id": "l7", "kind": "target", "name": "حافز الربع الثاني 1%", "unit": "pct", "val": 1, "base": "gross", "target": 100000, "cycle": "q", "apply": "once", "from": "2026-04-01", "to": "2026-06-30", "src": "ثانياً — الأهداف المالية"}, {"id": "l8", "kind": "target", "name": "حافز الربع الثالث 1%", "unit": "pct", "val": 1, "base": "gross", "target": 80000, "cycle": "q", "apply": "once", "from": "2026-07-01", "to": "2026-09-30", "src": "ثانياً — الأهداف المالية"}, {"id": "l9", "kind": "target", "name": "حافز الربع الرابع 1%", "unit": "pct", "val": 1, "base": "gross", "target": 160000, "cycle": "q", "apply": "once", "from": "2026-10-01", "to": "2026-12-31", "src": "ثانياً — الأهداف المالية"}, {"id": "l10", "kind": "target", "name": "الحافز السنوي 1%", "unit": "pct", "val": 1, "base": "gross", "target": 400000, "cycle": "y", "apply": "once", "src": "ثالثاً — خصم إضافي", "note": "يخصم خلال 15 يوم من الشهر التالي"}]}];
+function seedNorm(s){return String(s||'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/\s+/g,' ').trim()}
+function seedMissing(){
+ var sups=A.sups||[],dcs=A.dc||[];
+ var ms=SEED_SUPS.filter(function(s){
+  return !sups.filter(function(x){return x.id==s.id||seedNorm(x.name)==seedNorm(s.name)})[0]});
+ var mc=SEED_DC.filter(function(c){
+  return !dcs.filter(function(x){return x.sup==c.sup&&seedNorm(x.name)==seedNorm(c.name)})[0]});
+ return {s:ms,c:mc}}
+function seedCard(){
+ var m=seedMissing();
+ if(!m.s.length&&!m.c.length)return'';
+ var lines=m.c.map(function(c){return'<li>'+esc(c.name)+' — <b>'+c.lines.length+'</b> بند</li>'}).join('');
+ var names=m.s.map(function(s){return esc(s.name)}).join(' · ');
+ return'<div class="card" style="border-color:#b7e4c9;background:#f3fbf6"><div class="hd">موردين وعقود من صور العقود (لسه مش مضافة)</div>'+
+  '<div class="hint">هيتضاف '+(m.s.length?('<b>'+m.s.length+'</b> مورد جديد: '+names):'مفيش موردين جداد')+
+   ' و<b>'+m.c.length+'</b> عقد خصم بالبنود اللي اتقرت من الصور.</div>'+
+  (lines?'<ul class="upl">'+lines+'</ul>':'')+
+  '<div class="row"><button class="pri" onclick="seedRun()">إضافة الموردين والعقود دلوقتي</button>'+
+   '<span class="hint">بيضيف الناقص بس — الموجود ما بيتلمسش، وبيانات التجربة بتفضل زي ما هي.</span></div></div>'}
+function seedRun(){
+ var m=seedMissing();
+ if(!m.s.length&&!m.c.length){toast('كله متضاف بالفعل');return}
+ if(!confirm('هيتضاف '+m.s.length+' مورد و'+m.c.length+' عقد. نكمل؟'))return;
+ var jobs=[],now=Date.now();
+ m.s.forEach(function(s){
+  var rec={name:s.name,code:s.code||'',phone:s.phone||'',created:now,by:A.uid,seed:1};
+  jobs.push(W('sups/'+s.id,rec).then(function(){A.sups.push({id:s.id,name:s.name,code:s.code||'',phone:s.phone||''})}))});
+ m.c.forEach(function(c){
+  var rec={};for(var k in c)rec[k]=c[k];
+  rec.id=c.id;rec.active=1;rec.createdAt=now;rec.by=A.uid;rec.seed=1;
+  jobs.push(W('dc/'+c.id,rec).then(function(){A.dc.push(rec)}))});
+ Promise.all(jobs).then(function(){
+  A.sups.sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')});
+  aud('إدخال موردين وعقود من الصور','','',m.s.length+' مورد و'+m.c.length+' عقد');
+  render();toast('اتضاف '+m.s.length+' مورد و'+m.c.length+' عقد')},
+  function(e){render();toast('في حفظ فشل'+((e&&e.code)?' ('+e.code+')':''))})}
 
 /* ===== بشاير هايبر ماركت — مطابقة فاتورة المورد بفاتورة السيستم ===== */
 function mtBlank(){return{sup:'',month:A.m,entryK:'',img:'',imgName:'',imgBusy:0,
