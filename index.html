@@ -923,7 +923,7 @@ function shell(){
   return'<button class="tabb'+(A.nav==x[0]?' on':'')+'" onclick="setNav(\''+x[0]+'\')">'+ico(it[2])+'<span>'+x[1]+'</span></button>'}).join('')+
   '<button class="tabb'+(['prep','mt','ck','bk'].indexOf(A.nav)>-1?' on':'')+'" onclick="navOpen(1)">'+ico('M5 12h.01M12 12h.01M19 12h.01')+'<span>المزيد</span></button>';
  var more=NAVL.filter(function(x){return['prep','mt','ck','bk'].indexOf(x[0])>-1}).map(function(x){return navItem(x,'nv')}).join('');
- var view=(A.nav=='st'?stView():A.nav=='cl'?clView():A.nav=='prep'?prepView():A.nav=='up'?upView():A.nav=='dc'?dcView():A.nav=='mt'?mtView():A.nav=='ck'?ckView():bkView());
+ var view=(A.nav=='st'?stView():A.nav=='cl'?clView():A.nav=='grp'?grpView():A.nav=='prep'?prepView():A.nav=='up'?upView():A.nav=='dc'?dcView():A.nav=='mt'?mtView():A.nav=='ck'?ckView():bkView());
  return'<header class="appbar">'+
    '<button class="hamb" onclick="navOpen(1)" aria-label="القائمة">'+ico('M3 6h18M3 12h18M3 18h18')+'</button>'+
    '<div class="brand"><div class="mark">ب</div><div><div class="co">'+esc(A.co)+'</div><div class="sub">'+esc(cur[1])+'</div></div></div>'+
@@ -1098,6 +1098,32 @@ function clView(){
   '<div class="bar"><div class="ttl">المطالبة'+(d?' <span class="mut">· '+esc(d.name||'')+'</span>':'')+'</div>'+
    '<div class="acts">'+(d?'<span class="mut">صافي المطالبة: <b>'+f2(kasrOf(spCalc(d).net).final)+'</b></span>':'')+'</div></div>'+
   body+'</main></div>'}
+
+/* مطالبة مجمعة (أكتر من قطاع) على الشاشة */
+function grpView(){
+ var g=A.grp,r=A.grpRow||{};
+ if(!g||!g.parts||!g.parts.length)
+  return'<div class="shell" style="display:block">'+'<main class="main">'+
+   '<div class="bar"><div class="ttl">مطالبة مجمعة</div></div>'+
+   '<div class="card"><div class="empty">مفيش مطالبة مجمعة مفتوحة. افتحها من «تحضير المطالبات».</div>'+
+   '<div class="row" style="margin-top:8px"><button class="sm pri" onclick="setNav(\'prep\')">روح لتحضير المطالبات</button></div></div>'+
+   '</main></div>';
+ var t=spCalc(g);
+ return'<div class="shell" style="display:block">'+'<main class="main">'+
+  '<div class="bar"><div class="ttl">مطالبة مجمعة'+(r.supName?' <span class="mut">· '+esc(r.supName)+'</span>':'')+'</div>'+
+   '<div class="acts"><span class="mut">صافي المطالبة: <b>'+f2(kasrOf(t.net).final)+'</b></span>'+
+    '<button class="sm pri" onclick="printGrp()">طباعة</button>'+
+    '<button class="sm" onclick="setNav(\'prep\')">رجوع للتحضير</button></div></div>'+
+  '<div class="card"><div class="row" style="justify-content:space-between"><span class="mut">معاينة المطالبة المجمّعة (A4) — '+g.parts.length+' قطاعات</span>'+
+   '<span class="mut">'+(g.contract?esc(g.contract.name||''):'مفيش عقد ساري')+'</span></div>'+
+   '<div class="grpsc" style="margin-top:10px;overflow-x:auto;-webkit-overflow-scrolling:touch">'+
+    '<div style="min-width:820px">'+claimGroupHTML(g)+'</div></div></div>'+
+  '</main></div>'}
+function printGrp(){
+ var box=document.getElementById('pr');if(!box)return;
+ if(!A.grp){toast('مفيش مطالبة مجمعة مفتوحة');return}
+ box.innerHTML=claimGroupHTML(A.grp);
+ try{window.print()}catch(e){}}
 
 function sections(d,t){
  var rows=t.rows.map(function(r){
@@ -3525,7 +3551,7 @@ function prepAll(){return A.prep||(A.prep=[])}
 /* مواعيد التحضير بتتقرا من خريطة prep جوه acfg/main */
 function prepFromAcfg(c){
  var out=[],pm=c&&c.prep;
- if(pm&&typeof pm=='object'){for(var k in pm){var x=pm[k];if(!x||x.deleted)continue;x.id=k;out.push(x)}}
+ if(pm&&typeof pm=='object'){for(var k in pm){var x=pm[k];if(!x||x.deleted)continue;x.id=k;x._srv=1;out.push(x)}}
  out.sort(function(a,b){return String(a.date||'').localeCompare(String(b.date||''))});
  return out}
 /* حفظ آمن: لو الحفظ فشل، الشاشة تفضل شغالة */
@@ -3615,7 +3641,7 @@ function prepPickSup(id){
  else f.sups.push({id:id,name:s.name||'',code:s.code||''});
  if(f.sups.length){f.sup=f.sups[0].id;f.supName=f.sups[0].name}
  else {f.sup='';f.supName=''}
- A.prepq='';render()}
+ render()}   /* بنسيب البحث زي ما هو عشان يعلّم كذا مورد ورا بعض */
 function prepSetF(f,v){A.prepf=A.prepf||{};A.prepf[f]=v;if(f=='from'||f=='to')A.prepf.month=''}
 /* اختيار الشهر بيملا الفترة كلها — وأي تعديل يدوي بعد كده على التواريخ هو اللي يمشي */
 function prepSetMonth(v){
@@ -3645,7 +3671,7 @@ function prepAdd(){
  arr.sort(function(a,b){return String(a.date||'').localeCompare(String(b.date||''))});
  aud('تحضير مطالبة',row.sup,row.supName,'فترة '+row.from+' → '+row.to+' — صافي '+f2(row.net));
  prepSave(id,row).then(function(){
-  A.prepf=null;A.prepq='';render();
+  row._srv=1;A.prepf=null;A.prepq='';render();
   toast('المطالبة اتحضرت: '+f2(row.net)+' ج — '+(row.cdsN||0)+' بند خصم')},
   function(e){render();toast('اتحفظت محليًا بس — حفظ فشل'+((e&&e.code)?' ('+e.code+')':''))})}
 /* أكتر من مورد في موعد واحد: مطالبة واحدة مجمّعة */
@@ -3668,7 +3694,7 @@ function prepAddGroup(ids,f){
  arr.sort(function(a,b){return String(a.date||'').localeCompare(String(b.date||''))});
  aud('تحضير مطالبة مجمعة',ids.join(','),row.supName,'فترة '+row.from+' → '+row.to+' — صافي '+f2(row.net));
  prepSave(id,row).then(function(){
-  A.prepf=null;A.prepq='';render();
+  row._srv=1;A.prepf=null;A.prepq='';render();
   toast('المطالبة المجمعة اتحضرت: '+f2(row.net)+' ج — '+ids.length+' قطاعات')},
   function(e){render();toast('اتحفظت محليًا بس — حفظ فشل'+((e&&e.code)?' ('+e.code+')':''))})}
 function prepSetDate(id,v){
@@ -3713,7 +3739,11 @@ function prepDel(id){
 /* فتح المطالبة المحضّرة */
 function prepOpen(id){
  var r=prepById(id);if(!r)return;
- if(r.grouped){prepPrintRow(r);return}
+ if(!r._srv){toast('الموعد ده قديم ومحتاج إعادة تحضير');return}
+ if(r.grouped){
+  var g=prepGroupBuild(prepRowsOf([r]));
+  if(!g||!g.parts.length){toast('الموعد ده قديم أو مفيش له حركة في الفترة — اضغط «تحديث»');return}
+  A.grp=g;A.grpRow=r;setNav('grp');return}
  r.opened=1;r.openedAt=Date.now();
  prepSave(id,{opened:1,openedAt:r.openedAt},1).then(null,function(){});
  A.sup=r.sup;A.from=r.from;A.to=r.to;A.m=(r.to||'').slice(0,7);
@@ -3860,7 +3890,8 @@ function prepView(){
     '<span class="hint">أول ما تحفظ، المطالبة بتتحسب بكل بنود العقد والخصومات وتظهر جنب الموعد جاهزة.</span></div></div>':'';
  var rows=arr.map(function(r){
   var st=prepStatus(r);
-  return'<tr'+(prepSelOn(r.id)?' class="psel"':'')+'><td><input type="checkbox" class="pck" title="اختار المورد ده" '+(prepSelOn(r.id)?'checked':'')+' onclick="prepToggle(\''+esc(r.id)+'\',this.checked)"> '+esc(r.supName||'')+(r.code?' <span class="mut" dir="ltr">'+esc(r.code)+'</span>':'')+'</td>'+
+  return'<tr'+(prepSelOn(r.id)?' class="psel"':'')+'><td><input type="checkbox" class="pck" title="اختار المورد ده" '+(prepSelOn(r.id)?'checked':'')+' onclick="prepToggle(\''+esc(r.id)+'\',this.checked)"> '+esc(r.supName||'')+(r.code?' <span class="mut" dir="ltr">'+esc(r.code)+'</span>':'')+
+   (!r._srv?' <span class="tag t-warn">قديم — محتاج إعادة تحضير</span>':'')+'</td>'+
    '<td class="c" dir="ltr">'+esc(r.from||'')+' → '+esc(r.to||'')+'</td>'+
    '<td class="c">'+dtBox('prep_d_'+esc(r.id),r.date,"prepSetDate('"+esc(r.id)+"',v)",130)+'</td>'+
    '<td class="c"><span class="tag '+st.cls+'">'+st.t+'</span></td>'+
