@@ -1,11 +1,15 @@
 /* بشاير هايبر ماركت — service worker
-   الهدف: البرنامج يفتح بسرعة، وأي نسخة جديدة ترفعها تظهر على طول.
-   - صفحات البرنامج: بنسأل السيرفر الأول (لو فيه جديد بياخده فورًا، ولو مفيش جديد الرد صغير جدًا)
-   - ملفات البرنامج الباقية: بتتقرأ من الجهاز على طول وبتتحدث في الخلفية
-   - لو النت بطيء أو مقطوع: بيفتح بآخر نسخة محفوظة على الجهاز */
-const V = 've837f637d2';
+   الهدف: البرنامج يفتح في نفس اللحظة من الجهاز، وأي نسخة جديدة توصل بسرعة.
+   - صفحة البرنامج: بتتفتح من الجهاز على طول (صفر انتظار للنت)
+   - وفي الخلفية بنسأل السيرفر: لو فيه نسخة جديدة بننزّلها ونقول للصفحة «في تحديث»
+     فيظهر زرار صغير «في نسخة جديدة» — يفتحها في ثانية.
+   - ملفات البرنامج الباقية: من الجهاز على طول وبتتحدث في الخلفية
+   - لو أول مرة (مفيش نسخة محفوظة): بنجيب من النت */
+const V = 'v13f61367e6';
+/* كاش مستقل لملفات فايربيز والخطوط: نسخها ثابتة ومش بتتغير، وبنحتفظ بيها حتى بعد تحديث البرنامج */
+const EXT = 'bashayer-ext-v1';
+const EXT_RE = /^https:\/\/(www\.gstatic\.com\/firebasejs\/|fonts\.googleapis\.com\/|fonts\.gstatic\.com\/)/;
 const SHELL = ['./index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './firebase-config.js'];
-const NET_WAIT = 2500;   /* أقصى وقت نستنى فيه السيرفر قبل ما نفتح من النسخة المحفوظة */
 
 self.addEventListener('install', function (e) {
   e.waitUntil((async function () {
@@ -19,36 +23,82 @@ self.addEventListener('install', function (e) {
 self.addEventListener('activate', function (e) {
   e.waitUntil((async function () {
     const ks = await caches.keys();
-    await Promise.all(ks.filter(function (k) { return k !== V }).map(function (k) { return caches.delete(k) }));
+    await Promise.all(ks.filter(function (k) { return k !== V && k !== EXT }).map(function (k) { return caches.delete(k) }));
     await self.clients.claim();
+    notify({ type: 'sw-activated' });
   })());
 });
 
+self.addEventListener('message', function (e) {
+  const d = e.data || {};
+  if (d.type === 'SKIP_WAITING') self.skipWaiting();
+  if (d.type === 'CHECK') checkForUpdate();
+});
+
+async function notify(msg) {
+  try {
+    const cs = await self.clients.matchAll({ type: 'window' });
+    cs.forEach(function (c) { try { c.postMessage(msg); } catch (_) { } });
+  } catch (_) { }
+}
+
 async function save(key, res) {
   try { const c = await caches.open(V); await c.put(key, res.clone()); } catch (_) { }
+}
+
+/* بصمة سريعة للنص: الطول + أول وآخر جزء — كفاية لمعرفة إن النسخة اتغيرت */
+function sig(t) { return t.length + '|' + t.slice(0, 160) + '|' + t.slice(-160); }
+
+/* نسأل السيرفر (طلب شرطي رخيص) ونقارن بالنسخة المحفوظة */
+async function checkForUpdate() {
+  try {
+    const url = './index.html';
+    const cached = await caches.match(url, { ignoreSearch: true });
+    if (!cached) return;
+    const res = await fetch(new Request(url, { cache: 'no-cache', credentials: 'same-origin' }));
+    if (!res || !res.ok) return;
+    const nw = await res.clone().text();
+    const old = await cached.clone().text();
+    if (sig(nw) !== sig(old)) {
+      await save(url, res.clone());
+      notify({ type: 'stale' });
+    }
+  } catch (_) { }
 }
 
 self.addEventListener('fetch', function (e) {
   const r = e.request;
   if (r.method !== 'GET') return;
   let u; try { u = new URL(r.url) } catch (_) { return }
-  if (u.origin !== self.location.origin) return;   /* فايربيز وأي حاجة برّه السيرفر */
+  /* ملفات فايربيز (النسخة مثبّتة في الرابط) والخطوط: من الجهاز على طول */
+  if (EXT_RE.test(r.url)) {
+    e.respondWith((async function () {
+      const c = await caches.open(EXT);
+      const hit = await c.match(r);
+      if (hit) return hit;
+      const res = await fetch(r);
+      if (res && (res.ok || res.type === 'opaque')) { try { await c.put(r, res.clone()) } catch (_) { } }
+      return res;
+    })());
+    return;
+  }
+  if (u.origin !== self.location.origin) return;   /* أي حاجة تانية برّه السيرفر */
 
-  /* صفحات البرنامج: سؤال السيرفر أولاً (بس من غير ما ننزّل الملف تاني لو مش متغير) */
+  /* صفحات البرنامج: من الجهاز فورًا + تحديث في الخلفية */
   if (r.mode === 'navigate') {
     e.respondWith((async function () {
-      const cached = await caches.match(r.url, { ignoreSearch: true }) || await caches.match('./index.html');
-      const netP = (async function () {
-        try {
-          const res = await fetch(new Request(r.url, { cache: 'no-cache', credentials: 'same-origin' }));
-          if (res && res.ok) save(r.url, res);
-          return res;
-        } catch (err) { return null; }
-      })();
-      const net = await Promise.race([netP, new Promise(function (res) { setTimeout(function () { res('LATE'); }, NET_WAIT) })]);
-      if (net && net !== 'LATE') return net;
-      if (cached) { netP.catch(function () { }); return cached; }
-      return netP;
+      const cached = await caches.match('./index.html', { ignoreSearch: true });
+      const netP = checkForUpdate();
+      if (cached) { e.waitUntil(netP); return cached; }
+      /* أول مرة: مفيش نسخة محفوظة */
+      try {
+        const res = await fetch(new Request(r.url, { cache: 'no-cache', credentials: 'same-origin' }));
+        if (res && res.ok) { e.waitUntil(save('./index.html', res.clone())); return res; }
+        return res;
+      } catch (err) {
+        return new Response('<h1 style="font-family:sans-serif;direction:rtl;padding:24px">محتاج نت أول مرة عشان البرنامج يتنزّل</h1>',
+          { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      }
     })());
     return;
   }
