@@ -236,9 +236,8 @@ function spCalc(d){
  t.close=r2(t.open+t.netd-t.retAll-t.cds-t.pay);
  return t}
 /* كشف الحساب: مدين / دائن / رصيد جاري */
-function ledger(d,noOpen){
- d=spNorm(d);var t=spCalc(d),rows=[],run=noOpen?0:spn(d.open);
- if(!noOpen)rows.push({date:d.from||'',desc:'رصيد أول المدة',ref:'',debit:t.open<0?r2(-t.open):0,credit:t.open>0?t.open:0,bal:r2(run),op:1});
+function ledger(d){   /* حركة الفترة بس: الرصيد الجاري يبدأ من أول حركة، ومفيش رصيد أول المدة */
+ d=spNorm(d);var t=spCalc(d),rows=[],run=0;
  var body=[];
  (d.inv||[]).forEach(function(r){
   var gross=r2(spn(r.ex)+spn(r.tax)),disc=spn(r.disc);
@@ -251,7 +250,7 @@ function ledger(d,noOpen){
  body.sort(function(a,b){return a.d<b.d?-1:a.d>b.d?1:0});
  body.forEach(function(x){run=r2(run+x.credit-x.debit);x.bal=run;rows.push(x)});
  var deb=0,cre=0;rows.forEach(function(r){if(!r.op){deb+=r.debit;cre+=r.credit}});
- return {rows:rows,open:noOpen?0:t.open,close:r2(run),debit:r2(deb),credit:r2(cre),t:t}}
+ return {rows:rows,open:0,close:r2(run),debit:r2(deb),credit:r2(cre),t:t}}
 /* ---------- الشيكات والبنوك ---------- */
 function ckLabel(s){return{open:'مفتوح',collected:'محصّل',returned:'مرتجع',cancelled:'ملغي'}[s]||s}
 function ckTag(s){return'<span class="tag t-'+({open:'warn',collected:'ok',returned:'bad',cancelled:'mut'})[s]+'">'+ckLabel(s)+'</span>'}
@@ -396,7 +395,7 @@ function spPeriodLabel(d){return (d.from||'')+' → '+(d.to||'')}
 /* ---------- ورقة كشف الحساب لوحدها ---------- */
 function stHTML(d){
  var q=function(v){return f2(v)};
- var t=spCalc(d),L=ledger(d,1),today=ymd(new Date());   /* الكشف حركة الفترة بس — مفيش رصيد أول المدة */
+ var t=spCalc(d),L=ledger(d),today=ymd(new Date());   /* الكشف حركة الفترة بس — مفيش رصيد أول المدة */
  var rows=L.rows.map(function(r){
   return'<tr'+(r.op?' class="op"':'')+'><td>'+esc(r.date||'')+'</td><td>'+esc(r.desc)+'</td><td>'+esc(r.ref||'')+'</td>'+
    '<td class="n">'+(r.debit?q(r.debit):'')+'</td><td class="n">'+(r.credit?q(r.credit):'')+'</td>'+
@@ -451,7 +450,7 @@ function sigTable(d,label2){
 
 /* 1) كشف الحساب ونموذج المطالبة لتقفيل الشهر: نفس الورقة */
 function claimHTML(d){
- d=spNorm(d);var t=spCalc(d),L=ledger(d),q=function(v){return f2(v)},n0=function(v){return v?q(v):''};
+ d=spNorm(d);var t=spCalc(d),L=ledger(d),q=function(v){return f2(v)},n0=function(v){return v?q(v):''};   /* المطالبة حركة الفترة بس — مفيش رصيد أول المدة */
  var cno=(d.claim&&d.claim.no)||('CLM-'+d.month),cdt=(d.claim&&d.claim.date)||d.to||'';
  var linked={};(d.ret||[]).forEach(function(x){if(x.invk)linked[x.invk]=(linked[x.invk]||0)+spn(x.amt)});
  var led=L.rows.map(function(r){
@@ -467,12 +466,12 @@ function claimHTML(d){
  var pays=(d.pay||[]).map(function(x){return'<tr><td class="c">'+esc(x.date||'')+'</td><td class="c">'+({transfer:'تحويل بنكي',cheque:'شيك',cash:'نقدي',other:'أخرى'})[x.method]+'</td><td class="c">'+esc(x.ref||'')+'</td><td class="n">'+q(x.amt)+'</td></tr>'}).join('');
  return'<div class="st">'+
   sheetHead('كشف حساب مورد ونموذج مطالبة لتقفيل الشهر',periodMeta(d))+
-  '<table class="stinfo"><tr><td class="lb">المورد</td><td>'+esc(d.name||'')+'</td><td class="lb">الكود</td><td>'+esc(d.code||'')+'</td><td class="lb">رقم المطالبة</td><td><span dir="ltr">'+esc(cno)+'</span></td><td class="lb">تاريخ المطالبة</td><td><span dir="ltr">'+esc(cdt)+'</span></td><td class="lb">رصيد آخر المدة</td><td class="n b">'+f2(L.close)+'</td></tr></table>'+
+  '<table class="stinfo"><tr><td class="lb">المورد</td><td>'+esc(d.name||'')+'</td><td class="lb">الكود</td><td>'+esc(d.code||'')+'</td><td class="lb">رقم المطالبة</td><td><span dir="ltr">'+esc(cno)+'</span></td><td class="lb">تاريخ المطالبة</td><td><span dir="ltr">'+esc(cdt)+'</span></td><td class="lb">صافي المطالبة</td><td class="n b">'+f2(L.close)+'</td></tr></table>'+
   '<div class="stsec">1) حركة الحساب (مدين / دائن)</div>'+
   '<table class="sttbl stled"><thead><tr><th style="width:12%">التاريخ</th><th style="width:34%">البيان</th><th style="width:14%">المرجع</th><th style="width:13%">مدين</th><th style="width:13%">دائن</th><th style="width:14%">الرصيد</th></tr></thead><tbody>'+
    (led||'<tr><td colspan="6" class="c">لا توجد حركة</td></tr>')+
    '<tr class="tot"><td colspan="3" class="c">الإجمالي</td><td class="n">'+n0(L.debit)+'</td><td class="n">'+n0(L.credit)+'</td><td class="n b">'+f2(L.close)+'</td></tr></tbody></table>'+
-  '<div class="stnote">الرصيد = دائن − مدين. الموجب يعني مستحق للمورد. الفواتير والرصيد الافتتاحي دائن، والسداد والمرتجعات والخصومات مدين.</div>'+
+  '<div class="stnote">المطالبة بتحركة الفترة من <span dir="ltr">'+esc(d.from||'')+'</span> إلى <span dir="ltr">'+esc(d.to||'')+'</span> بس. الرصيد = دائن − مدين، والموجب يعني مستحق للمورد. الفواتير دائن، والسداد والمرتجعات والخصومات مدين.</div>'+
   '<div class="stsec">2) تفاصيل الفواتير</div>'+
   '<table class="sttbl"><thead><tr><th>م</th><th>التاريخ</th><th>رقم الفاتورة</th><th>إذن الاستلام</th><th>بدون<br>ضريبة</th><th>الضريبة</th><th>شامل<br>الضريبة</th><th>خصم نقدي</th><th>صافي<br>بعد الخصم</th><th>مرتجعات</th><th>الصافي<br>المستحق</th></tr></thead><tbody>'+
    (inv||'<tr><td colspan="11" class="c">لا توجد فواتير</td></tr>')+
@@ -488,15 +487,14 @@ function claimHTML(d){
   (cds?'<table class="sttbl stcds"><thead><tr><th>خصومات تعاقدية</th><th>المبلغ</th></tr></thead><tbody>'+cds+'<tr class="tot"><td>الإجمالي</td><td class="n">'+q(t.cds)+'</td></tr></tbody></table>':'')+
   '<div class="stsec">4) المطالبة</div>'+
   '<table class="sttbl stsum"><tbody>'+
-   '<tr><td>رصيد أول المدة</td><td class="n">'+q(t.open)+'</td></tr>'+
    '<tr><td>+ إجمالي الفواتير شامل الضريبة</td><td class="n">'+q(t.gross)+'</td></tr>'+
    '<tr><td>− خصم نقدي</td><td class="n">'+q(t.disc)+'</td></tr>'+
    '<tr><td>= صافي الفواتير بعد الخصم</td><td class="n">'+q(t.netd)+'</td></tr>'+
    '<tr><td>− مرتجعات</td><td class="n">'+q(t.retAll)+'</td></tr>'+
    '<tr><td>− خصومات تعاقدية</td><td class="n">'+q(t.cds)+'</td></tr>'+
    '<tr><td>− مدفوعات</td><td class="n">'+q(t.pay)+'</td></tr>'+
-   '<tr class="tot"><td>= صافي المطالبة</td><td class="n b">'+q(t.close)+'</td></tr></tbody></table>'+
-  '<div class="stnote">فقط وقدره: '+esc(arMoney(t.close))+'.</div>'+
+   '<tr class="tot"><td>= صافي المطالبة</td><td class="n b">'+q(t.net)+'</td></tr></tbody></table>'+
+  '<div class="stnote">فقط وقدره: '+esc(arMoney(t.net))+(Math.abs(t.net)<0.005?' (الحساب مسدد بالكامل)':(t.net>0?' (مستحق للمورد)':' (دفعة مقدمة لصالحنا — رصيد مدين)'))+'.</div>'+
   '<table class="stsig"><tr><td><div class="sigrole">المحاسب</div><div class="stline"></div><div class="signame">'+esc(d.sig.acc||'')+'</div></td>'+
    '<td><div class="sigrole">المدير المالي</div><div class="stline"></div><div class="signame">'+esc(d.sig.fin||'')+'</div></td>'+
    '<td><div class="sigrole">المورد</div><div class="stline"></div><div class="signame"></div></td>'+
@@ -530,7 +528,7 @@ function dnHTML(d){
    (rows||'<tr><td colspan="4" class="c">لا توجد خصومات على الحساب في الفترة دي</td></tr>')+
    '<tr class="tot"><td colspan="3" class="c">الإجمالي</td><td class="n b">'+q(D.total)+'</td></tr></tbody></table>'+
   '<div class="stnote">فقط وقدره: '+esc(arMoney(D.total))+'. يُخصم من حساب المورد «'+esc(d.name||'')+'» عن الفترة من '+esc(d.from||'')+' إلى '+esc(d.to||'')+'. '+
-   'الخصم ده مخصوم فعلاً في كشف حساب المورد عن شهر '+esc(d.month)+' (رصيد آخر المدة '+f2(t.close)+').</div>'+
+   'الخصم ده مخصوم فعلاً في كشف حساب المورد عن الفترة (صافي حركة الفترة '+f2(t.net)+').</div>'+
   sigTable(d,'المدير المالي')+
   '</div>'}
 
@@ -800,7 +798,7 @@ function clView(){
   body=head+body2}
  return'<div class="shell">'+supAside()+'<main class="main">'+
   '<div class="bar"><div class="ttl">المطالبة'+(d?' <span class="mut">· '+esc(d.name||'')+' · '+esc(d.from||'')+' → '+esc(d.to||'')+'</span>':'')+'</div>'+
-   '<div class="acts">'+(d?'<span class="mut">صافي المطالبة: <b>'+f2(spCalc(d).close)+'</b></span>':'')+'</div></div>'+
+   '<div class="acts">'+(d?'<span class="mut">صافي المطالبة: <b>'+f2(spCalc(d).net)+'</b></span>':'')+'</div></div>'+
   body+'</main></div>'}
 
 function sections(d,t){
