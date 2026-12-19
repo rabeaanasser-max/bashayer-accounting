@@ -302,21 +302,71 @@ function spEntrySigned(kind,e){
  if(kind=='inv')return r2(spn(e.ex)+spn(e.tax)-spn(e.disc));
  if(kind=='ret'||kind=='cds'||kind=='pay')return -r2(spn(e.amt));
  return 0}
-function spBuckets(sup){
- var L=[];
+/* مجموعة الموردين اللي ليهم نفس الاسم (عشان الأسماء المكررة تتجمع) */
+function supGroupIds(sup){
+ A.grpCache=A.grpCache||{};
+ if(A.grpCache[sup])return A.grpCache[sup];
+ var s=spSup(sup)||{},n=upNorm(s.name||'');
+ var ids=[sup];
+ if(n){
+  ids=(A.sups||[]).filter(function(x){return upNorm(x.name||'')==n}).map(function(x){return x.id});
+  if(!ids.length)ids=[sup]}
+ A.grpCache[sup]=ids;
+ return ids}
+function supGroupName(sup){
+ var s=spSup(sup)||{};
+ return s.name||''}
+/* فهرس المورد → مستندات الشهور (يتعمل مرة واحدة بعد التحميل) */
+function spBuildIdx(){
+ A.idx={};
  Object.keys(A.all||{}).forEach(function(id){
-  var d=A.all[id];
-  if(!d||d.sup!=sup)return;
-  L.push(spNorm(d))});
- if(A.doc&&A.doc.sup==sup&&!L.some(function(x){return x.id==A.doc.id}))L.push(spNorm(A.doc));
+  var d=A.all[id];if(!d)return;
+  var s=d.sup;
+  (A.idx[s]=A.idx[s]||[]).push(id)});
+ A.balCache=null;A.grpCache={};A.bktCache={};
+ return A.idx}
+function spBuckets(sup){
+ A.bktCache=A.bktCache||{};
+ if(A.bktCache[sup])return A.bktCache[sup];
+ var ids=supGroupIds(sup),L=[],seen={};
+ ids.forEach(function(sid){
+  var list=(A.idx&&A.idx[sid])||null;
+  if(!list){
+   list=[];
+   Object.keys(A.all||{}).forEach(function(id){if(A.all[id]&&A.all[id].sup==sid)list.push(id)})}
+  list.forEach(function(id){
+   var d=A.all[id];
+   if(!d||seen[id])return;
+   seen[id]=1;L.push(spNorm(d))})});
+ if(A.doc&&ids.indexOf(A.doc.sup)>-1&&!seen[A.doc.id])L.push(spNorm(A.doc));
  L.sort(function(a,b){return (a.month||'')<(b.month||'')?-1:(a.month||'')>(b.month||'')?1:0});
+ A.bktCache[sup]=L;
  return L}
+/* رصيد المورد على الفترة (بالكاش) */
+function supBalance(sup){
+ var k=(A.from||'')+'|'+(A.to||'');
+ A.balCache=A.balCache||{k:'',v:{}};
+ if(A.balCache.k!=k)A.balCache={k:k,v:{}};
+ if(A.balCache.v[sup]===undefined){
+  var bs=spBuckets(sup);
+  if(!bs.length){A.balCache.v[sup]=null;return null}
+  var from=A.from,to=A.to,close=spn(bs[0].open);
+  for(var i=0;i<bs.length;i++){
+   var b=bs[i];
+   for(var k=0;k<4;k++){
+    var kind=['inv','ret','cds','pay'][k],arr=b[kind]||[];
+    for(var j=0;j<arr.length;j++){
+     var dt=spEntryDate(kind,arr[j],b);
+     if(dt>=from&&dt<=to)close+=spEntrySigned(kind,arr[j])}}}
+  A.balCache.v[sup]=r2(close)}
+ return A.balCache.v[sup]}
 /* كشف حساب المورد على فترة: بيركّب الحركة من كل شهور المورد ويقطّعها بالتاريخ */
 function spPeriod(sup,from,to){
  var bs=spBuckets(sup),s=spSup(sup)||{};
+ var gn=supGroupName(sup);
  var base=bs.length?spn(bs[0].open):0,pre=0;
  var out={id:'p:'+sup+':'+from+':'+to,sup:sup,month:(to||from||'').slice(0,7),
-  name:s.name||'',code:s.code||'',phone:s.phone||'',cur:(bs[0]&&bs[0].cur)||'EGP',
+  name:gn||s.name||'',code:s.code||'',phone:s.phone||'',cur:(bs[0]&&bs[0].cur)||'EGP',
   from:from,to:to,period:1,open:0,inv:[],ret:[],cds:[],pay:[],grn:[],
   claim:{no:'',date:''},dn:{no:'',date:''},sig:{acc:'',fin:'',at:''}};
  bs.forEach(function(b){
@@ -666,21 +716,32 @@ function shell(){
   (A.nav=='st'?stView():A.nav=='cl'?clView():A.nav=='up'?upView():A.nav=='dc'?dcView():A.nav=='mt'?mtView():A.nav=='ck'?ckView():bkView())}
 
 /* ---------- كشوف الحساب ---------- */
+function supGroups(){
+ var g={},order=[];
+ (A.sups||[]).forEach(function(s){
+  var n=upNorm(s.name||'');
+  var k=n||('id:'+s.id);
+  if(!g[k]){g[k]={key:k,name:upCollapse(s.name||'')||'بدون اسم',ids:[],code:s.code||''};order.push(k)}
+  g[k].ids.push(s.id);
+  if(!g[k].code&&s.code)g[k].code=s.code});
+ var L=order.map(function(k){return g[k]});
+ L.sort(function(a,b){return String(a.name).localeCompare(String(b.name),'ar')});
+ return L}
 function supsFiltered(){
- var q=upNorm(A.q||'');
- var L=(A.sups||[]).slice().sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')});
+ var q=upNorm(A.q||''),L=supGroups();
  if(!q)return L;
- return L.filter(function(s){return upNorm((s.name||'')+' '+(s.code||'')+' '+(s.phone||'')).indexOf(q)>-1})}
+ return L.filter(function(g){return upNorm(g.name).indexOf(q)>-1})}
+function supRow(g){
+ var bal=supBalance(g.ids[0]);
+ var on=(A.sup&&g.ids.indexOf(A.sup)>-1);
+ return'<button class="sup'+(on?' on':'')+'" onclick="setSup(\''+esc(g.ids[0])+'\')">'+
+  '<span class="nm">'+esc(g.name)+'</span>'+
+  '<span class="bal">'+(bal==null?'-':f2(bal))+'</span></button>'}
 function supsList(){
  var L=supsFiltered();
  if(!A.sups.length)return'<div class="hint">مفيش موردين بعد.</div>';
  if(!L.length)return'<div class="hint">مفيش مورد بالاسم ده.</div>';
- return L.map(function(s){
-  var b=spBuckets(s.id),bal=null;
-  if(b.length){var pv=spPeriod(s.id,A.from,A.to);bal=spCalc(pv).close}
-  return'<button class="sup'+(s.id==A.sup?' on':'')+'" onclick="setSup(\''+esc(s.id)+'\')">'+
-   '<span class="nm">'+esc(s.name||'بدون اسم')+'</span>'+
-   '<span class="bal">'+(bal==null?'-':f2(bal))+'</span></button>'}).join('')}
+ return L.map(supRow).join('')}
 function periodCard(){
  var mo=monthsList().map(function(x){return'<option value="'+x+'"'+(x==A.m?' selected':'')+'>'+x+'</option>'}).join('');
  return'<div class="card"><div class="hd">الفترة</div>'+
@@ -692,8 +753,8 @@ function supAside(){
  var logo=A.logo?'<img class="logo-prev" src="'+A.logo+'" alt="">':'<div class="logo-prev ph">ب</div>';
  return'<aside class="side">'+
   '<div class="card"><div class="hd">الموردون</div>'+
-   '<div class="row"><input class="spi" placeholder="دوّر باسم المورد أو الكود" value="'+esc(A.q||'')+'" oninput="setQ(this.value)" style="width:100%"></div>'+
-   '<div class="sups" style="margin-top:6px">'+supsList()+'</div>'+
+   '<div class="row"><input class="spi" id="sup_q" autocomplete="off" placeholder="اكتب اسم المورد" value="'+esc(A.q||'')+'" oninput="setQ(this.value)" style="width:100%"></div>'+
+   '<div class="sups" id="sup_list" style="margin-top:6px">'+supsList()+'</div>'+
    '<button class="sm wide" style="margin-top:8px" onclick="spNewSup()">+ مورد جديد</button></div>'+
   periodCard()+
   '<div class="card"><div class="hd">اسم الشركة والشعار</div><input class="spi wide" value="'+esc(A.co)+'" onchange="coSave(this.value)"><div class="row" style="margin-top:8px">'+logo+'<input type="file" id="lg_file" accept="image/*" style="max-width:150px"><button class="sm" onclick="logoPick()">تغيير</button></div><div class="hint">الاسم والشعار بيظهروا في رأس كل ورقة مطبوعة.</div></div>'+
@@ -938,6 +999,7 @@ async function loadData(){
   A.claims=[];cls.docs.forEach(function(d){var x=d.data();x.id=d.id;A.claims.push(x)});
  }catch(e){A.claims=[]}
  A.loaded=true;
+ spBuildIdx();
  if(!A.sup&&A.sups.length)A.sup=A.sups[0].id;
  if(!A.bank&&A.banks.length)A.bank=A.banks[0].id;
  if(!A.from)A.from=A.m+'-01';
@@ -947,15 +1009,25 @@ async function loadData(){
 }
 async function openStatement(sup,m,force){
  if(!sup)return;
- if(!force&&A.doc&&A.doc.sup==sup&&A.doc.month==m){render();return}
- A.busy=true;A.err='';render();
+ if(!force&&A.doc&&A.doc.sup==sup&&A.doc.month==m){rebuild();return}
+ var cached=A.all[spId(sup,m)];
+ if(!force&&cached){A.doc=spNorm(cached);A.busy=false;A.err='';
+  var n0=A.doc?dcApply(A.doc):0;
+  if(n0)saveDoc(true);
+  rebuild();return}
+ if(!force&&!cached){/* الشهر مش محمّل: نكمّل من الكاش من غير انتظار */}
+ A.busy=!cached;A.err='';
+ if(A.busy)render();
  try{
   var s=await FS.getDoc(FS.doc(DB,'supst/'+spId(sup,m)));
-  if(s.exists()){A.doc=spNorm(s.data())}
+  if(s.exists()){A.doc=spNorm(s.data());A.all[A.doc.id]=A.doc;spBuildIdx()}
   else{
    var d=spBlank(sup,m);
-   var p=await FS.getDoc(FS.doc(DB,'supst/'+spId(sup,spPrev(m))));
-   if(p.exists()){d.open=spCalc(spNorm(p.data())).close;d.carry=1}
+   var prev=A.all[spId(sup,spPrev(m))];
+   if(prev){d.open=spCalc(spNorm(prev)).close;d.carry=1}
+   else{
+    var p=await FS.getDoc(FS.doc(DB,'supst/'+spId(sup,spPrev(m))));
+    if(p.exists()){d.open=spCalc(spNorm(p.data())).close;d.carry=1}}
    A.doc=d;
   }
  }catch(e){A.err='تعذّر فتح الكشف ('+(e.code||'')+')'}
@@ -970,7 +1042,13 @@ function rebuild(doRender){
  A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;
  if(doRender!==false)render();
 }
-function setQ(v){A.q=v;render();var e=document.getElementById('sup_q');}
+function setQ(v){
+ A.q=v;
+ clearTimeout(setQ.t);
+ setQ.t=setTimeout(function(){
+  var box=document.getElementById('sup_list');
+  if(box)box.innerHTML=supsList();
+ },150)}
 function setFrom(v){if(!v)return;A.from=v;if(A.to&&A.from>A.to)A.to=v;A.m=(A.to||A.from).slice(0,7);A.pv=false;
  if(A.sup)openStatement(A.sup,A.m,true);else rebuild()}
 function setTo(v){if(!v)return;A.to=v;if(A.from&&A.to<A.from)A.from=v;A.m=(A.to||A.from).slice(0,7);A.pv=false;
@@ -980,7 +1058,7 @@ function saveDoc(silent){
  d.updatedAt=Date.now();d.by=A.uid;
  var t=spCalc(d);
  return W('supst/'+d.id,d).then(function(){
-  A.all[d.id]=d;
+  A.all[d.id]=d;A.balCache=null;spBuildIdx();
   if(!silent){toast('تم حفظ الكشف');aud('حفظ كشف مورد',d.sup,d.name,'شهر '+d.month+' - صافي المطالبة '+f2(t.close))}
  },function(e){toast('تعذّر الحفظ'+((e&&e.code)?' ('+e.code+')':''))})
 }
@@ -990,7 +1068,8 @@ function saveBucketSoon(doc){
  doc.updatedAt=Date.now();doc.by=A.uid;
  clearTimeout(A.saveT);
  A.saveT=setTimeout(function(){
-  W('supst/'+doc.id,doc).then(function(){A.all[doc.id]=doc;A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;paint()},
+  W('supst/'+doc.id,doc).then(function(){A.all[doc.id]=doc;A.balCache=null;spBuildIdx();
+    A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;paint()},
    function(e){toast('تعذّر الحفظ'+((e&&e.code)?' ('+e.code+')':''))})},800)}
 /* ---------- تعديل الكشف ---------- */
 function spSet(kind,k,f,val){
@@ -2009,7 +2088,7 @@ function mtHist(){
    '<td>'+esc(m.byName||'')+'</td>'+
    '<td><button class="sm" onclick="mtOpen(\''+m.id+'\')">فتح</button> <button class="sm" onclick="mtPrintOne(\''+m.id+'\')">طباعة</button> <button class="sm no" onclick="mtDel(\''+m.id+'\')">حذف</button></td></tr>'}).join('');
  return'<div class="card"><div class="hd">سجل المطابقات</div>'+
-  '<div class="row"><input class="spi" placeholder="دوّر بالمورد أو رقم الفاتورة" value="'+esc(s.q||'')+'" oninput="mtSearch(this.value)" style="width:260px"><span class="mut">'+L.length+' مطابقة</span></div>'+
+  '<div class="row"><input class="spi" id="mt_q" placeholder="دوّر بالمورد أو رقم الفاتورة" value="'+esc(s.q||'')+'" onchange="mtSearch(this.value)" style="width:260px"><span class="mut">'+L.length+' مطابقة</span></div>'+
   '<div class="sc"><table class="spt"><thead><tr><th>رقم الفاتورة</th><th>المورد</th><th>الشهر</th><th>فرق الإجمالي</th><th>الحالة</th><th>اللي طابق</th><th></th></tr></thead><tbody>'+
   (rows||'<tr><td colspan="7" class="mut">مفيش مطابقات محفوظة لسه.</td></tr>')+'</tbody></table></div></div>'}
 /* ---------- أوامر ---------- */
