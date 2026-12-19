@@ -509,6 +509,33 @@ input[type=date]::-webkit-calendar-picker-indicator:hover{opacity:.75}
 }
 
 
+
+
+/* زر اختيار صورة بشكل نضيف بدل زرار المتصفح */
+.filehide{position:absolute!important;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px}
+.filebtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:8px 16px;
+ border-radius:10px;background:var(--brand);color:#fff;font-weight:700;font-size:13.5px;cursor:pointer;
+ transition:background .14s,transform .06s;user-select:none}
+.filebtn:hover{background:var(--brand-2)}
+.filebtn:active{transform:translateY(1px)}
+.filebtn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+
+
+/* صف المرتجع: سطر واحد مضغوط */
+.st .sttbl td.rdoc{white-space:nowrap;font-weight:700}
+.st .sttbl td.rnote{font-size:8.6px;line-height:1.15;white-space:nowrap;max-width:110px;overflow:hidden;text-overflow:ellipsis}
+#pr .st .sttbl td.rdoc{white-space:nowrap}
+#pr .st .sttbl td.rnote{font-size:7.4px;white-space:nowrap;max-width:96px}
+#pr .st.lt .sttbl td.rnote{font-size:8.4px;max-width:120px}
+
+/* ===== مطابقة فاتورة المورد: رقم المستند ===== */
+.mtdoc{margin-top:10px;padding:9px 12px;border-radius:12px;background:#f7f7f8;border:1px solid var(--line);
+ font-size:13px;color:var(--tx-2);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mtdoc b{color:var(--tx);font-size:14px}
+.mtdoc b.n{font-variant-numeric:tabular-nums;direction:ltr}
+.mtdoc .mdsep{color:var(--faint)}
+#mt_docnum{font-size:15px;font-weight:600;letter-spacing:.3px;direction:ltr;text-align:center}
+
 /* ===== تحضير المطالبات: بطاقات على الموبايل ===== */
 .pclist{display:none}
 @media (max-width:900px){
@@ -529,19 +556,65 @@ input[type=date]::-webkit-calendar-picker-indicator:hover{opacity:.75}
 }
 
 @media print{
- @page{size:A4 portrait;margin:8mm}
- body{background:#fff;padding:0;font-family:var(--font)}
+ @page{size:A4 portrait;margin:6mm 7mm}
+ body{background:#fff;padding:0;font-family:var(--font);color:#000}
  #app,.appbar,.sidenav,.tabbar,.navsheet,#toast,.boot{display:none!important}
  #pr{display:block!important;color:#000;background:#fff}
- #pr .st{border:0;padding:0;font-size:10px}
- #pr .st .sttbl th,#pr .st .sttbl td{font-size:9px}
+
+ /* ===== الورقة: A4 واحدة، مساحة مستغلة، خطوط واضحة وبولد ===== */
+ #pr .st{border:0;padding:0;font-size:9px;color:#000;line-height:1.32}
+ #pr .st .sth{border-bottom:2px solid #000;padding-bottom:4px;margin-bottom:5px;align-items:flex-end}
+ #pr .st .stco{font-size:11px;font-weight:800}
+ #pr .st .stt{font-size:14.5px;font-weight:800;line-height:1.1;letter-spacing:-.2px}
+ #pr .st .stmeta{font-size:8px;line-height:1.45}
+ #pr .st .stinfo td{border:1px solid #555;padding:2.4px 4px;font-size:8.8px}
+ #pr .st .stinfo .lb{background:#eceff3;font-weight:800;font-size:8px}
+ #pr .st .stinfo td.supname{font-size:13px;font-weight:800;letter-spacing:-.2px}
+ #pr .st .stinfo td.n.b{font-size:11.5px;font-weight:800}
+ #pr .st .stnote{font-size:8px;line-height:1.35;margin-top:3px;color:#111}
+ #pr .st .stsec{font-size:9px;font-weight:800;margin:5px 0 2px;padding:2px 6px;background:#e9edf2;border:1px solid #777}
+ #pr .st .sttbl th,#pr .st .sttbl td{border:1px solid #666;padding:1.8px 3.2px;font-size:8.7px;line-height:1.28}
+ #pr .st .sttbl th{background:#e3e8ee;font-weight:800;font-size:8.1px}
+ #pr .st .sttbl .b{font-weight:800}
+ #pr .st .sttbl tr.tot td{background:#dfe5ec;font-weight:800;font-size:9.4px;border-top:1.5px solid #333}
+ #pr .st .stsum{width:56%}
+ #pr .st .stsum td{font-size:8.9px;padding:1.6px 4px}
+ #pr .st .stsum tr.tot td{font-size:10.4px;background:#dfe5ec;border-top:1.5px solid #333;font-weight:800}
+ #pr .st .stsig{margin-top:8px;page-break-inside:avoid}
+ #pr .st .stsig .sigrole{font-size:8px;font-weight:800}
+ #pr .st .stline{margin-top:13px;min-height:10px}
+ #pr .st .signame{font-size:8px}
+ #pr .st .stdcsum td,#pr .st .stdcsum th{font-size:7.6px;padding:1.4px 3px}
+ #pr .st .stdcsum tr.tot td{font-size:8.4px}
+ /* مطالبة خفيفة (فواتير قليلة): نفس الورقة بمساحة أرحب */
+ #pr .st.lt .sttbl th,#pr .st.lt .sttbl td{font-size:9.6px;padding:2.6px 4px}
+ #pr .st.lt .sttbl th{font-size:9px}
+ #pr .st.lt .sttbl tr.tot td{font-size:10.4px}
+ #pr .st.lt .stsec{font-size:9.6px;margin:8px 0 3px;padding:3px 7px}
+ #pr .st.lt .stsum td{font-size:9.6px;padding:2.4px 5px}
+ #pr .st.lt .stsum tr.tot td{font-size:11px}
+ #pr .st.lt .stnote{font-size:8.4px;line-height:1.45}
+ #pr .st.lt .stinfo td{padding:3.4px 5px;font-size:9.2px}
+ #pr .st.lt .stsig{margin-top:22px}
+ #pr .st.lt .stline{margin-top:20px}
+ #pr .st.lt .stdcsum td,#pr .st.lt .stdcsum th{font-size:8.6px;padding:2.2px 4px}
+ #pr .st.d .sttbl th,#pr .st.d .sttbl td{font-size:8.2px;padding:1.3px 2.6px}
+ #pr .st.d .sttbl th{font-size:7.7px}
+ #pr .st.d .sttbl tr.tot td{font-size:8.8px}
+ #pr .st.xd .sttbl th,#pr .st.xd .sttbl td{font-size:7.3px;padding:.9px 2.2px;line-height:1.2}
+ #pr .st.xd .sttbl th{font-size:7px}
+ #pr .st.xd .sttbl tr.tot td{font-size:8px}
+ #pr .st.xd .stnote{font-size:7px}
+ #pr .st.xd .stsig{margin-top:5px}
+ #pr .st.xd .stline{margin-top:10px}
+ #pr .st.xd .stsum td{font-size:7.8px;padding:1px 4px}
+
  #pr .st tr{page-break-inside:avoid}
  #pr .st .stsum,#pr .st .stsig{page-break-inside:avoid}
  #pr .st .stdcsum{page-break-inside:auto}
  #pr .st .stdcsum thead{display:table-header-group}
  #pr .st .stdcsum tr{page-break-inside:avoid}
  #pr .st .stsec{page-break-after:avoid}
- #pr .st .stdcsum td,#pr .st .stdcsum th{font-size:8.5px;padding:3px 4px}
  .st tr.ck-wait td,.st tr.ck-ok td,.st tr.ck-bad td,.st tr.ret td,.st tr.kasr td{color:inherit!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
  .st tr.ck-wait td{color:#b45309!important}.st tr.ck-ok td{color:#15803d!important}.st tr.ck-bad td{color:#b91c1c!important}
 }
@@ -913,13 +986,15 @@ function claimHTML(d){
  lines.sort(function(a,b){return a.d<b.d?-1:a.d>b.d?1:0});
  var inv=lines.map(function(L,i){
   if(L.kind=='ret'){var v=spn(L.x.amt);
-   return'<tr class="ret"><td class="c">'+(i+1)+'</td><td class="c">'+esc(L.d)+'</td><td>مرتجع '+(L.x.num?('إشعار '+esc(L.x.num)):'')+(L.x.note?(' <span class="mut">— '+esc(L.x.note)+'</span>'):'')+'</td><td class="c"></td>'+
+   return'<tr class="ret"><td class="c">'+(i+1)+'</td><td class="c">'+esc(L.d)+'</td><td class="c rdoc" dir="ltr">'+(L.x.num?esc(L.x.num):'—')+'</td><td class="c rnote">مرتجع</td>'+
     '<td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n">'+q(v)+'</td><td class="n b">'+q(-v)+'</td></tr>'}
   var r=L.r,lr=linked[r.k]||0,due=r2(r.netd-lr);
   return'<tr><td class="c">'+(i+1)+'</td><td class="c">'+esc(r.date)+'</td><td class="c">'+esc(r.num)+'</td><td class="c">'+esc(r.ref||'')+'</td>'+
    '<td class="n">'+n0(r.ex)+'</td><td class="n">'+n0(r.tax)+'</td><td class="n">'+n0(r.gross)+'</td><td class="n">'+n0(r.disc)+'</td>'+
    '<td class="n">'+n0(r.netd)+'</td><td class="n">'+n0(lr)+'</td><td class="n b">'+n0(due)+'</td></tr>'}).join('');
  var netAfterRet=r2(t.netd-t.retAll);
+ var retNotes=lines.filter(function(L){return L.kind=='ret'&&L.x&&String(L.x.note||'').trim()})
+  .map(function(L){return (L.x.num?esc(L.x.num):'بدون رقم')+' — '+esc(String(L.x.note).trim())});
  var cds=(d.cds||[]).map(function(x){
   var bv=x.dc?cdRowBaseVal(x):0;
   return'<tr><td>'+esc(x.name||'')+(x.dc?'':' <span class="mut">(يدوي)</span>')+'</td>'+
@@ -927,14 +1002,16 @@ function claimHTML(d){
   '<td class="n">'+q(x.amt)+'</td><td class="n">'+(cdTaxed(x)?(cdTax(x)?q(cdTax(x)):'0.00'):'بدون ضريبة')+'</td><td class="n b">'+q(cdTotal(x))+'</td></tr>'}).join('');
  var pays=(d.pay||[]).map(function(x){return'<tr><td class="c">'+esc(x.date||'')+'</td><td class="c">'+({transfer:'تحويل بنكي',cheque:'شيك',cash:'نقدي',other:'أخرى'})[x.method]+'</td><td class="c">'+esc(x.ref||'')+'</td><td class="n">'+q(x.amt)+'</td></tr>'}).join('');
  var n=1,sec=function(txt){return'<div class="stsec">'+(n++)+') '+txt+'</div>'};
- return'<div class="st">'+
+ var rn=(d.inv||[]).length+(d.ret||[]).length;
+ return'<div class="st'+(rn>24?' xd':rn>14?' d':rn<=8?' lt':'')+'">'+
   sheetHead('مطالبة مورد',periodMeta(d))+
-  '<table class="stinfo"><tr><td class="lb">المورد</td><td>'+esc(d.name||'')+'</td><td class="lb">الكود</td><td>'+esc(d.code||'')+'</td><td class="lb">رقم المطالبة</td><td><span dir="ltr">'+esc(cno)+'</span></td><td class="lb">تاريخ المطالبة</td><td><span dir="ltr">'+esc(cdt)+'</span></td><td class="lb">صافي المطالبة</td><td class="n b">'+f2(K.final)+'</td></tr></table>'+
+  '<table class="stinfo"><tr><td class="lb">المورد</td><td class="supname">'+esc(d.name||'')+'</td><td class="lb">الكود</td><td>'+esc(d.code||'')+'</td><td class="lb">رقم المطالبة</td><td><span dir="ltr">'+esc(cno)+'</span></td><td class="lb">تاريخ المطالبة</td><td><span dir="ltr">'+esc(cdt)+'</span></td><td class="lb">صافي المطالبة</td><td class="n b">'+f2(K.final)+'</td></tr></table>'+
   '<div class="stnote">المطالبة بحركة الفترة من <span dir="ltr">'+esc(d.from||'')+'</span> إلى <span dir="ltr">'+esc(d.to||'')+'</span> بس. المرتجع بيظهر على سطر الفاتورة اللي هو عليها، والمرتجع اللي مش مربوط بفاتورة بيظهر سطر لوحده في نفس الجدول.</div>'+
   sec('الفواتير والمرتجعات')+
   '<table class="sttbl"><thead><tr><th>م</th><th>التاريخ</th><th>المستند</th><th>إذن الاستلام</th><th>بدون<br>ضريبة</th><th>الضريبة</th><th>قيمة<br>الفاتورة</th><th>خصم نقدي</th><th>صافي<br>بعد الخصم</th><th>المرتجع</th><th>الصافي بعد<br>المرتجع</th></tr></thead><tbody>'+
    (inv||'<tr><td colspan="11" class="c">لا توجد فواتير</td></tr>')+
    '<tr class="tot"><td colspan="4" class="c">الإجمالي</td><td class="n">'+q(t.ex)+'</td><td class="n">'+q(t.tax)+'</td><td class="n">'+q(t.gross)+'</td><td class="n">'+q(t.disc)+'</td><td class="n">'+q(t.netd)+'</td><td class="n">'+q(t.retAll)+'</td><td class="n b">'+q(netAfterRet)+'</td></tr></tbody></table>'+
+  (retNotes.length?'<div class="stnote">ملاحظات المرتجعات: '+retNotes.join(' · ')+'</div>':'')+
   (cds?sec('خصومات تعاقدية')+
    '<table class="sttbl stcds"><thead><tr><th>بند الخصم</th><th>الأساس اللي<br>اتحسب عليه</th><th>القيمة قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th></tr></thead><tbody>'+cds+
    '<tr class="tot"><td colspan="2">الإجمالي</td><td class="n">'+q(t.cdsVal)+'</td><td class="n">'+q(t.cdsTax)+'</td><td class="n b">'+q(t.cds)+'</td></tr></tbody></table>'+
@@ -1190,6 +1267,7 @@ function mtHTML(m){
    '<div>المورد: '+esc(m.supName||'')+'</div><div>رقم الفاتورة: <span dir="ltr">'+esc(m.invNum||'')+'</span></div>'+
    '<div>التاريخ: <span dir="ltr">'+esc(m.invDate||m.month||'')+'</span></div><div>تاريخ الطباعة: <span dir="ltr">'+today+'</span></div>')+
   '<table class="stinfo"><tr><td class="lb">الشهر</td><td><span dir="ltr">'+esc(m.month||'')+'</span></td>'+
+   (m.docNum?'<td class="lb">رقم المستند</td><td class="n b"><span dir="ltr">'+esc(m.docNum)+'</span></td>':'')+
    '<td class="lb">الفرق</td><td class="n b">'+q(m.totalDiff||0)+'</td>'+
    '<td class="lb">اللي طابق</td><td>'+esc(m.byName||'')+'</td></tr></table>'+
   '<div class="stsec">أرقام المطابقة</div>'+
@@ -4212,7 +4290,7 @@ function seedRun(){
   function(e){render();toast('في حفظ فشل'+((e&&e.code)?' ('+e.code+')':''))})}
 
 /* ===== بشاير هايبر ماركت — مطابقة فاتورة المورد بفاتورة السيستم ===== */
-function mtBlank(){return{sup:'',month:A.m,entryK:'',img:'',imgName:'',imgBusy:0,
+function mtBlank(){return{sup:'',month:A.m,entryK:'',docNum:'',img:'',imgName:'',imgBusy:0,
  supT:0,supX:0,supD:0,supN:0,note:'',q:'',saved:null,err:''}}
 function mtState(){if(!A.mt)A.mt=mtBlank();return A.mt}
 function mtDoc(){return A.all[spId(mtState().sup,mtState().month)]||null}
@@ -4244,6 +4322,19 @@ function mtNums(){
  var d={t:r2(sup.t-sys.t),x:r2(sup.x-sys.x),d:r2(sup.d-sys.d),n:r2(sup.n-sys.n)};
  var tot=r2(d.n||d.t);
  return{sys:sys,sup:sup,diff:d,total:tot,ok:Math.abs(d.t)<0.005&&Math.abs(d.x)<0.005&&Math.abs(d.d)<0.005&&Math.abs(d.n)<0.005}}
+
+/* رقم المستند اللي على ورقة المورد -> فاتورة السيستم بنفس الرقم */
+function mtByNum(v){
+ var q=upNorm(String(v==null?'':v));
+ if(!q)return null;
+ var L=mtInvs();
+ for(var i=0;i<L.length;i++)if(upNorm(L[i].num)===q)return L[i];
+ return null}
+function mtDocNum(v){
+ var s=mtState();s.docNum=String(v==null?'':v);
+ var hit=mtByNum(s.docNum);
+ if(hit){s.entryK=hit.k;s.saved=null}
+ render()}
 /* ---------- الشاشة ---------- */
 function mtView(){
  var s=mtState(),e=mtEntry(),N=mtNums();
@@ -4254,13 +4345,23 @@ function mtView(){
    '<span class="nm">'+esc(c.num||'بدون رقم')+(c.near?' <span class="tag t-ok">قريب</span>':'')+'</span>'+
    '<span class="bal">'+f2(c.net)+'</span></button>'}).join('');
  var imgCard='<div class="card"><div class="hd">صورة فاتورة المورد</div>'+
-  '<div class="row"><input type="file" id="mt_file" accept="image/*,application/pdf" style="max-width:260px">'+
-   '<button class="sm pri" onclick="mtLoad()">ارفع الصورة</button>'+
+  '<div class="row"><label class="filebtn" for="mt_file">'+(s.img?'بدّل صورة الفاتورة':'اختار صورة الفاتورة')+'</label>'+
+   '<input type="file" id="mt_file" class="filehide" accept="image/*,application/pdf" onchange="mtLoad()">'+
    (s.img?'<button class="sm" onclick="mtClearImg()">مسح الصورة</button>':'')+
-   '<button class="sm" disabled title="لسه مش متفعل — مستني قرار ربيع">قراءة تلقائية (OCR)</button></div>'+
+   '</div>'+
   (s.imgBusy?'<div class="load"><div class="spin"></div>جاري تجهيز الصورة…</div>':'')+
   (s.img?'<div class="mtimg"><img src="'+s.img+'" alt="فاتورة المورد"></div>':'<div class="hint">ارفع صورة الفاتورة (JPG/PNG) أو PDF — بنحوّل أول صفحة لصورة عشان تفضل محفوظة مع المطابقة.</div>')+
   (s.imgName?'<div class="hint">'+esc(s.imgName)+'</div>':'')+'</div>';
+ var hit=mtByNum(s.docNum);
+ var docCard='<div class="card"><div class="hd">رقم المستند على فاتورة المورد</div>'+
+  '<div class="row"><input class="spi" id="mt_docnum" inputmode="numeric" autocomplete="off" placeholder="اكتب رقم المستند اللي على الورقة" value="'+esc(s.docNum||'')+'" oninput="mtDocNum(this.value)" style="width:230px">'+
+   (hit?'<span class="tag t-ok">اتطابقت مع فاتورة '+esc(hit.num||'')+'</span>':'')+
+   (String(s.docNum||'').trim()&&!hit?'<span class="tag t-warn">مفيش فاتورة بالرقم ده في الشهر</span>':'')+'</div>'+
+  (e?'<div class="mtdoc">فاتورة السيستم: <b dir="ltr">'+esc(e.num||'—')+'</b>'+
+      '<span class="mdsep">·</span><span dir="ltr">'+esc(e.date||'')+'</span>'+
+      '<span class="mdsep">·</span>صافي <b class="n">'+f2(e.net)+'</b></div>'
+    :'<div class="hint">اكتب الرقم اللي على ورقة المورد، والبرنامج بيلاقي فاتورة السيستم بنفس الرقم ويجهّز المقارنة لوحده.</div>')+
+  '</div>';
  var items=(e&&e.items&&e.items.length)?
   '<div class="card"><div class="hd">بنود فاتورة السيستم '+(e.num||'')+'</div><div class="sc"><table class="spt"><thead><tr><th class="c">م</th><th>الصنف</th><th>الكود</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>'+
    e.items.map(function(it,i){return'<tr><td class="c">'+(i+1)+'</td><td>'+esc(it.n||'')+'</td><td dir="ltr">'+esc(it.c||'')+'</td>'+
@@ -4293,6 +4394,7 @@ function mtView(){
   '<div class="bar"><div class="ttl">مطابقة فاتورة المورد'+(e?' <span class="mut">· فاتورة سيستم '+esc(e.num||'')+'</span>':'')+'</div>'+
    '<div class="acts">'+(N.ok&&e?'<span class="tag t-ok">مطابقة تمام</span>':'')+'</div></div>'+
   (s.err?'<div class="card warnc">'+esc(s.err)+'</div>':'')+
+  docCard+
   '<div class="mtrow">'+imgCard+items+'</div>'+
   numT+hist+
   '</main></div>'}
@@ -4378,8 +4480,9 @@ function mtSave(){
  if(!s.sup){s.err='اختار المورد الأول';render();return}
  if(!e){s.err='اختار فاتورة السيستم اللي بتطابقها';render();return}
  if(!(spn(s.supT)||spn(s.supN))){s.err='اكتب الإجمالي أو الصافي من فاتورة المورد';render();return}
+ if(String(s.docNum||'').trim()&&!mtByNum(s.docNum)){s.err='رقم المستند ده مش موجود في فواتير الشهر — راجعه أو اختار الفاتورة من اللستة';render();return}
  var N=mtNums();
- var rec={sup:s.sup,supName:spSup(s.sup).name||'',month:s.month,entryK:e.k,invNum:e.num||'',invDate:e.date||'',
+ var rec={sup:s.sup,supName:spSup(s.sup).name||'',month:s.month,entryK:e.k,invNum:e.num||'',invDate:e.date||'',docNum:String(s.docNum||''),
   sys:N.sys,sup:N.sup,diff:N.diff,totalDiff:N.total,img:s.img||'',imgName:s.imgName||'',
   items:(e.items||[]).slice(0,200),note:String(s.note||'').trim(),
   at:Date.now(),by:A.uid,byName:A.name||''};
@@ -4392,7 +4495,7 @@ function mtSave(){
   render();toast('اتحفظت المطابقة')},function(er){s.err='تعذّر الحفظ'+((er&&er.code)?' ('+er.code+')':'');render()})}
 function mtOpen(id){
  var m=(A.mtc||[]).filter(function(x){return x.id==id})[0];if(!m)return;
- var s=mtBlank();s.sup=m.sup;s.month=m.month;s.entryK=m.entryK;s.supT=m.sup.t;s.supX=m.sup.x;s.supD=m.sup.d;s.supN=m.sup.n;
+ var s=mtBlank();s.sup=m.sup;s.month=m.month;s.entryK=m.entryK;s.docNum=m.docNum||'';s.supT=m.sup.t;s.supX=m.sup.x;s.supD=m.sup.d;s.supN=m.sup.n;
  s.note=m.note||'';s.img=m.img||'';s.imgName=m.imgName||'';
  A.mt=s;A.nav='mt';render()}
 function mtDel(id){
@@ -4402,7 +4505,7 @@ function mtDel(id){
   function(){toast('تعذّر الحذف')})}
 function mtPrint(){var e=mtEntry();if(!e){toast('اختار فاتورة سيستم الأول');return}
  var s=mtState(),N=mtNums();
- doPrintSheet(mtHTML({invNum:e.num,invDate:e.date,supName:spSup(s.sup).name||'',month:s.month,
+ doPrintSheet(mtHTML({invNum:e.num,invDate:e.date,docNum:String(s.docNum||''),supName:spSup(s.sup).name||'',month:s.month,
   sys:N.sys,sup:N.sup,diff:N.diff,totalDiff:N.total,items:e.items||[],img:s.img,note:s.note,
   byName:A.name||'',at:Date.now()}))}
 function mtPrintOne(id){
