@@ -3,8 +3,16 @@
 <head>
 <meta charset="utf-8">
 <title>بشاير هايبر ماركت - الحسابات</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="بشاير">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='%23fff' font-family='Arial'%3E%D8%A8%3C/text%3E%3C/svg%3E">
 <style>
 :root{--bg:#eef1f5;--card:#fff;--tx:#16202b;--mut:#68727f;--pri:#0f766e;--pri2:#115e59;--prit:#fff;--bd:#dde3ea;--ok:#15803d;--bad:#b91c1c;--warn:#b45309;--okb:#dcfce7;--badb:#fee2e2;--warnb:#fef3c7;--grayb:#eef1f5;--sh:0 1px 2px rgba(15,23,42,.05),0 8px 24px rgba(15,23,42,.06)}
@@ -379,6 +387,8 @@ header.top{background:var(--pri2);background-image:none;box-shadow:0 1px 0 rgba(
 .segwrap .seg-l{font-size:12px;color:#5b6b7c;padding:0 6px}
 .segwrap .seg{border:0;background:transparent;border-radius:7px;padding:5px 10px;font:inherit;font-size:12.5px;cursor:pointer;color:#3c4a58}
 .segwrap .seg.on{background:#0f6b57;color:#fff;font-weight:700}
+
+body{padding-bottom:env(safe-area-inset-bottom,0px)}
 
 </style>
 </head>
@@ -4899,6 +4909,16 @@ async function boot(){
 }
 boot();
 
+</script>
+<script>
+/* تثبيت التطبيق على الموبايل: بيشتغل كتطبيق مستقل، والنسخة الجديدة بتظهر على طول */
+if('serviceWorker' in navigator&&location.protocol!=='file:'){
+  window.addEventListener('load',function(){
+    navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(function(reg){
+      try{reg.update()}catch(e){}
+    }).catch(function(){});
+  });
+}
 </script>
 </body>
 </html>
