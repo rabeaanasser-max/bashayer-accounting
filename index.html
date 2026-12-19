@@ -232,12 +232,13 @@ function spCalc(d){
  t.cds=(d.cds||[]).reduce(function(s,x){return s+spn(x.amt)},0);
  t.pay=(d.pay||[]).reduce(function(s,x){return s+spn(x.amt)},0);
  t.open=spn(d.open);
+ t.net=r2(t.netd-t.retAll-t.cds-t.pay);   /* صافي حركة الفترة بس (من غير رصيد أول المدة) */
  t.close=r2(t.open+t.netd-t.retAll-t.cds-t.pay);
  return t}
 /* كشف الحساب: مدين / دائن / رصيد جاري */
-function ledger(d){
- d=spNorm(d);var t=spCalc(d),rows=[],run=spn(d.open);
- rows.push({date:d.from||'',desc:'رصيد أول المدة',ref:'',debit:t.open<0?r2(-t.open):0,credit:t.open>0?t.open:0,bal:r2(run),op:1});
+function ledger(d,noOpen){
+ d=spNorm(d);var t=spCalc(d),rows=[],run=noOpen?0:spn(d.open);
+ if(!noOpen)rows.push({date:d.from||'',desc:'رصيد أول المدة',ref:'',debit:t.open<0?r2(-t.open):0,credit:t.open>0?t.open:0,bal:r2(run),op:1});
  var body=[];
  (d.inv||[]).forEach(function(r){
   var gross=r2(spn(r.ex)+spn(r.tax)),disc=spn(r.disc);
@@ -250,7 +251,7 @@ function ledger(d){
  body.sort(function(a,b){return a.d<b.d?-1:a.d>b.d?1:0});
  body.forEach(function(x){run=r2(run+x.credit-x.debit);x.bal=run;rows.push(x)});
  var deb=0,cre=0;rows.forEach(function(r){if(!r.op){deb+=r.debit;cre+=r.credit}});
- return {rows:rows,open:t.open,close:r2(run),debit:r2(deb),credit:r2(cre),t:t}}
+ return {rows:rows,open:noOpen?0:t.open,close:r2(run),debit:r2(deb),credit:r2(cre),t:t}}
 /* ---------- الشيكات والبنوك ---------- */
 function ckLabel(s){return{open:'مفتوح',collected:'محصّل',returned:'مرتجع',cancelled:'ملغي'}[s]||s}
 function ckTag(s){return'<span class="tag t-'+({open:'warn',collected:'ok',returned:'bad',cancelled:'mut'})[s]+'">'+ckLabel(s)+'</span>'}
@@ -395,7 +396,7 @@ function spPeriodLabel(d){return (d.from||'')+' → '+(d.to||'')}
 /* ---------- ورقة كشف الحساب لوحدها ---------- */
 function stHTML(d){
  var q=function(v){return f2(v)};
- var t=spCalc(d),L=ledger(d),today=ymd(new Date());
+ var t=spCalc(d),L=ledger(d,1),today=ymd(new Date());   /* الكشف حركة الفترة بس — مفيش رصيد أول المدة */
  var rows=L.rows.map(function(r){
   return'<tr'+(r.op?' class="op"':'')+'><td>'+esc(r.date||'')+'</td><td>'+esc(r.desc)+'</td><td>'+esc(r.ref||'')+'</td>'+
    '<td class="n">'+(r.debit?q(r.debit):'')+'</td><td class="n">'+(r.credit?q(r.credit):'')+'</td>'+
@@ -405,21 +406,21 @@ function stHTML(d){
    '<div>العملة: <span dir="ltr">'+esc(d.cur||'EGP')+'</span></div>'+
    '<div>الفترة: من <span dir="ltr">'+esc(d.from||'')+'</span> إلى <span dir="ltr">'+esc(d.to||'')+'</span></div>'+
    '<div>تاريخ الطباعة: <span dir="ltr">'+today+'</span></div>')+
-  supInfo(d,'<td class="lb">رصيد آخر المدة</td><td class="n b">'+q(t.close)+'</td>')+
+  supInfo(d,'<td class="lb">الرصيد النهائي</td><td class="n b">'+q(L.close)+'</td>')+
   '<div class="stsec">حركة الحساب (مدين / دائن)</div>'+
   '<table class="sttbl"><thead><tr><th>التاريخ</th><th>البيان</th><th>المرجع</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead><tbody>'+
    rows+
    '<tr class="tot"><td colspan="3" class="c">الإجمالي</td><td class="n b">'+q(L.debit)+'</td><td class="n b">'+q(L.credit)+'</td><td class="n b">'+q(L.close)+'</td></tr>'+
   '</tbody></table>'+
-  '<div class="stnote">الرصيد = دائن − مدين. الموجب يعني مستحق للمورد. الفواتير والرصيد الافتتاحي دائن، والسداد والمرتجعات والخصومات مدين.</div>'+
+  '<div class="stnote">الكشف بيوضّح حركة الفترة من <span dir="ltr">'+esc(d.from||'')+'</span> إلى <span dir="ltr">'+esc(d.to||'')+'</span> بس. الرصيد = دائن − مدين، والموجب يعني مستحق للمورد. الفواتير دائن، والسداد والمرتجعات والخصومات مدين.</div>'+
   '<table class="stinfo" style="margin-top:8px"><tr>'+
    '<td class="lb">فواتير</td><td class="n">'+q(t.netd)+'</td>'+
    '<td class="lb">مرتجعات</td><td class="n">'+q(t.retAll)+'</td>'+
    '<td class="lb">خصومات</td><td class="n">'+q(t.cds)+'</td>'+
    '<td class="lb">مدفوعات</td><td class="n">'+q(t.pay)+'</td>'+
-   '<td class="lb">الصافي</td><td class="n b">'+q(t.close)+'</td></tr></table>'+
-  '<div class="stnote" style="font-weight:700">الرصيد النهائي: '+q(t.close)+' — فقط وقدره: '+esc(arMoney(Math.abs(t.close)))+
-   (Math.abs(t.close)<0.005?' (الحساب مسدد بالكامل)':(t.close>0?' (مستحق للمورد)':' (دفعة مقدمة لصالحنا — رصيد مدين)'))+'.</div>'+
+   '<td class="lb">صافي الفترة</td><td class="n b">'+q(L.close)+'</td></tr></table>'+
+  '<div class="stnote" style="font-weight:700">الرصيد النهائي (صافي حركة الفترة): '+q(L.close)+' — فقط وقدره: '+esc(arMoney(Math.abs(L.close)))+
+   (Math.abs(L.close)<0.005?' (الحساب مسدد بالكامل)':(L.close>0?' (مستحق للمورد)':' (دفعة مقدمة لصالحنا — رصيد مدين)'))+'.</div>'+
   '<table class="stsig"><tr>'+
    '<td><div class="sigrole">المحاسب</div><div class="stline"></div><div class="signame">'+esc((d.sig&&d.sig.acc)||'')+'</div></td>'+
    '<td><div class="sigrole">المدير المالي</div><div class="stline"></div><div class="signame">'+esc((d.sig&&d.sig.fin)||'')+'</div></td>'+
@@ -844,14 +845,13 @@ function sections(d,t){
   (pay?'<tr class="tot"><td colspan="3">إجمالي المدفوعات</td><td class="n">'+f2(t.pay)+'</td><td></td></tr>':'')+
   '</tbody></table></div><div class="row"><button class="sm pri" onclick="spAdd(\'pay\')">+ دفعة</button></div></div>';
  var sum='<div class="card"><div class="hd">6) الملخص</div><div class="sc"><table class="spt spsum"><tbody>'+
-  '<tr><td>رصيد أول المدة</td><td class="n">'+f2(t.open)+'</td><td>'+(d.period?'<span class="mut">محسوب من حركة المورد قبل الفترة</span>':'<input class="spi n" style="width:110px" type="number" step="0.01" value="'+esc(d.open==0?'':d.open)+'" onchange="spSetTop(\'open\',this.value)">'+(d.carry?'<div class="spk">اتجاب من رصيد آخر الشهر السابق</div>':''))+'</td></tr>'+
   '<tr><td>+ إجمالي الفواتير شامل الضريبة</td><td class="n">'+f2(t.gross)+'</td><td class="mut">'+t.n+' فاتورة</td></tr>'+
   '<tr><td>− خصم نقدي</td><td class="n">'+f2(t.disc)+'</td><td></td></tr>'+
   '<tr><td>= صافي الفواتير بعد الخصم</td><td class="n">'+f2(t.netd)+'</td><td></td></tr>'+
   '<tr><td>− مرتجعات</td><td class="n" id="sp_s_ret">'+f2(t.retAll)+'</td><td></td></tr>'+
   '<tr><td>− خصومات تعاقدية</td><td class="n" id="sp_s_cds">'+f2(t.cds)+'</td><td></td></tr>'+
   '<tr><td>− مدفوعات</td><td class="n" id="sp_s_pay">'+f2(t.pay)+'</td><td></td></tr>'+
-  '<tr class="tot"><td>= صافي المطالبة</td><td class="n" id="sp_s_close">'+f2(t.close)+'</td><td class="mut">مستحق للمورد</td></tr>'+
+  '<tr class="tot"><td>= الرصيد النهائي (صافي حركة الفترة)</td><td class="n" id="sp_s_close">'+f2(t.net)+'</td><td class="mut">مستحق للمورد</td></tr>'+
   '</tbody></table></div></div>';
  var sig='<div class="card"><div class="hd">7) توقيعات كشف الحساب</div>'+
   '<div class="row"><label class="mut">المحاسب</label><input class="spi" style="width:200px" value="'+esc(d.sig.acc||'')+'" onchange="spSig(\'acc\',this.value)"><label class="mut">المدير المالي</label><input class="spi" style="width:200px" value="'+esc(d.sig.fin||'')+'" onchange="spSig(\'fin\',this.value)"><label class="mut">التاريخ</label><input class="spi" type="date" style="width:150px" value="'+esc(d.sig.at||'')+'" onchange="spSig(\'at\',this.value)"></div>'+
