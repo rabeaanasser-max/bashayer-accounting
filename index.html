@@ -1691,8 +1691,8 @@ function ckFilterHTML(rep,filter){
  var m=rep.meta||{},today=ymd(new Date());
  var tag=function(st){return st=='collected'?'متحصل':(st=='diff'?'فرق مبلغ':'مفتوح')};
  var rows=L.map(function(x){
-  return'<tr><td class="c" dir="ltr">'+esc(x.no||'')+'</td><td>'+esc(x.name||'')+'</td>'+
-   '<td class="c" dir="ltr">'+esc(x.txDate||'')+'</td><td class="c" dir="ltr">'+esc(x.due||'')+'</td>'+
+  return'<tr><td class="c" dir="ltr">'+esc(x.no||'')+'</td><td>'+esc(ckRowName(x))+'</td>'+
+   '<td class="c" dir="ltr">'+esc(x.txDate||'')+'</td><td class="c" dir="ltr">'+esc(ckRowDue(x))+'</td>'+
    '<td class="n">'+f2(x.amount)+'</td><td class="c">'+tag(x.status)+'</td>'+
    '<td class="c" dir="ltr">'+esc(x.bankDate||'')+'</td><td class="n">'+(x.bankAmt?f2(x.bankAmt):'—')+'</td>'+
    '<td class="c" dir="ltr">'+esc(x.bankRef||'')+'</td></tr>'});
@@ -2296,7 +2296,7 @@ var A={uid:'',name:'',co:'بشاير هايبر ماركت',logo:'',sups:[],sup:
  busy:false,err:'',ns:null,pv:false,sheet:'cl',nav:'dash',saveT:null,loaded:false,all:{},
  banks:[],bank:'',btx:[],cheques:[],ckF:'all',dc:[],dcf:null,up:null,mt:null,mtc:[],
  q:'',from:'',to:'',view:null,claims:[],claimT:null,ckr:null,invK:'',invSup:'',
- ckOF:'',ckOT:'',ckCF:'',ckCT:'',ocrKey:'',ocrModel:'',ocrEngine:'gemini',
+ ckOF:'',ckOT:'',ckCF:'',ckCT:'',ckSupEdit:'',ocrKey:'',ocrModel:'',ocrEngine:'gemini',
  navOff:(function(){try{return localStorage.getItem('bz_navoff')==='1'}catch(e){return false}})()};
 function toast(m){var e=document.getElementById('toast');if(!e)return;e.textContent=m;e.className='show';clearTimeout(toast.t);toast.t=setTimeout(function(){e.className=''},2600)}
 function W(p,data,merge){return FS.setDoc(FS.doc(DB,p),data,merge?{merge:true}:undefined)}
@@ -3078,11 +3078,40 @@ function upDate(s){
  m=/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/.exec(t);
  if(m)return m[3]+'-'+pad(+m[2])+'-'+pad(+m[1]);
  return null}
+/* كيانات HTML: المسماة والرقمية — بدون أي مساس بالحروف */
+var UP_ENT={nbsp:' ',quot:'"',amp:'&',lt:'<',gt:'>',apos:"'",rlm:'',lrm:'',zwj:'',zwnj:''};
+function upEnt(s){
+ return String(s||'')
+  .replace(/&#x([0-9a-fA-F]+);/g,function(_,h){try{return String.fromCodePoint(parseInt(h,16))}catch(e){return ''}})
+  .replace(/&#(\d+);/g,function(_,d){try{return String.fromCodePoint(+d)}catch(e){return ''}})
+  .replace(/&([a-zA-Z]+);/g,function(m,n){var k=n.toLowerCase();return UP_ENT[k]!=null?UP_ENT[k]:m})}
+/* الأشكال العربية المخصوصة (Presentation Forms) بترجع لحروفها الأساسية —
+   الشكل المرسوم نفسه، فمفيش أي تغيير في الحرف */
+function upBase(s){
+ var t=String(s==null?'':s);
+ try{if(t.normalize)t=t.normalize('NFKC')}catch(e){}
+ return t}
 function upTxt(h){
- return upCollapse(String(h||'')
-  .replace(/<br\s*\/?>/gi,' ').replace(/<[^>]+>/g,' ')
-  .replace(/&nbsp;/gi,' ').replace(/&quot;/gi,'"').replace(/&#39;/gi,"'")
-  .replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&amp;/gi,'&'))}
+ return upCollapse(upBase(upEnt(String(h||'')
+  .replace(/<br\s*\/?>/gi,' ').replace(/<[^>]+>/g,' '))))}
+/* فك ترميز الملف بأمان: BOM / UTF-8 / UTF-16 / Windows-1256 */
+function upStripBom(s){return String(s==null?'':s).replace(/^\uFEFF+/,'')}
+function upDecode(buf){
+ try{
+  var u8=(buf instanceof Uint8Array)?buf:new Uint8Array(buf||0);
+  if(u8.length>1&&u8[0]==0xFF&&u8[1]==0xFE)return upStripBom(new TextDecoder('utf-16le').decode(u8));
+  if(u8.length>1&&u8[0]==0xFE&&u8[1]==0xFF)return upStripBom(new TextDecoder('utf-16be').decode(u8));
+  var s=upStripBom(new TextDecoder('utf-8').decode(u8));
+  var bad=(s.match(/\uFFFD/g)||[]).length;
+  var ar=(s.match(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/g)||[]).length;
+  if(bad>0||(ar===0&&/[\u0080-\u00FF]/.test(s))){
+   try{
+    var alt=upStripBom(new TextDecoder('windows-1256').decode(u8));
+    var ar2=(alt.match(/[\u0600-\u06FF]/g)||[]).length;
+    if(ar2>ar)s=alt
+   }catch(e){}}
+  return s
+ }catch(e){return ''}}
 /* ---------- قراءة جدول HTML لخلايا بأعمدة ---------- */
 function upRowsFromHtml(text){
  var t=String(text||'').replace(/<script[\s\S]*?<\/script>/gi,'').replace(/<style[\s\S]*?<\/style>/gi,'');
@@ -6209,8 +6238,20 @@ function ckStateMerge(rows){
   var old=ch[k],cur={no:r.no,name:r.name||'',amount:spn(r.amount),txDate:r.txDate||'',due:r.due||'',
    status:r.status||'open',bankDate:r.bankDate||'',bankAmt:spn(r.bankAmt)||0,bankRef:r.bankRef||'',
    moves:r.moves||0,seen:Date.now()};
+  cur.dueGuess=r.guess?1:0;
+  cur.supRaw=r.supRaw||r.name||'';cur.supScore=r.supScore||0;
+  if(r.supId){cur.supId=r.supId;cur.supName=r.supName;cur.supAuto=1;cur.supFlag='ok'}
+  else{cur.supId='';cur.supName='';cur.supAuto=0;cur.supFlag='none'}
   if(!old){cur.first=Date.now();ch[k]=cur;out.added++;return}
+  /* اللي رابي ربطه بإيده ما يتغيّرش */
+  if(old.supManual){
+   if(old.supId){cur.supId=old.supId;cur.supName=old.supName||'';cur.supFlag='ok'}
+   else{cur.supId='';cur.supName='';cur.supFlag='none'}
+   cur.supManual=1}
   var wasCollected=(old.status=='collected');
+  /* تاريخ عدّله رابي بإيده ما يتغيّرش برفع ملف تاني */
+  if(old.dueManual){cur.due=old.due||'';cur.dueManual=1;cur.dueGuess=0}
+  else if(!cur.due&&old.due){cur.due=old.due;cur.dueGuess=old.dueGuess||0}
   if(wasCollected&&cur.status=='open'){cur.status='collected';cur.bankDate=old.bankDate;cur.bankAmt=old.bankAmt;cur.bankRef=old.bankRef}
   var becameCollected=(!wasCollected&&cur.status=='collected');
   var amountChanged=Math.abs(spn(old.amount)-cur.amount)>0.005;
@@ -6220,6 +6261,13 @@ function ckStateMerge(rows){
   else if(amountChanged||cur.status!=old.status)out.changed++;
   else out.same++});
  return out}
+/* تعديل تاريخ الاستحقاق بإيد رابي — بيتحفظ ويأثر على الفلتر والتصدير والقيود */
+function ckDueSet(k,v){
+ var st=ckState().cheques[k];if(!st)return;
+ st.due=v||'';st.dueManual=v?1:0;st.dueGuess=0;
+ try{aud('تعديل استحقاق شيك',k,st.no||'',(v||'مسح'))}catch(e){}
+ ckStateSave().then(function(){render();toast('اتحفظ استحقاق الشيك '+((st.no||'')||k))},
+  function(){render();toast('تعذّر حفظ الاستحقاق')})}
 function ckDigits(s){return String(s==null?'':s).replace(/[^\d]/g,'')}
 function ckStrip0(s){return ckDigits(s).replace(/^0+/,'')}
 function ckNum(s){return spn(String(s==null?'':s).replace(/[()]/g,'').replace(/[^\d.,\-]/g,''))}
@@ -6251,27 +6299,107 @@ function ckReadRows(file){
     fr.readAsArrayBuffer(file)});
    return}
   var fr=new FileReader();
-  fr.onload=function(){done(String(fr.result||''))};
+  fr.onload=function(){
+   var buf=fr.result;
+   var txt=(buf&&buf.byteLength!=null)?upDecode(new Uint8Array(buf)):String(buf||'');
+   done(txt)};
   fr.onerror=function(){res(null)};
-  fr.readAsText(file,'utf-8')})}
+  fr.readAsArrayBuffer(file)})}
 /* ---------- ملف الشيكات تحت التحصيل ---------- */
+/* ---------- مطابقة اسم المورد من الملف على موردين التطبيق ---------- */
+/* تطبيع عربي للمقارنة بس — الاسم المعروض بيفضل زي ما هو */
+function ckSupNorm(s){
+ var t=String(s==null?'':s)
+  .replace(/[\u064B-\u065F\u0670\u0640]/g,'')
+  .replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/ؤ/g,'و').replace(/ئ/g,'ي')
+  .replace(/[\u0660-\u0669]/g,function(d){return String(d.charCodeAt(0)-1632)})
+  .replace(/[\u06F0-\u06F9]/g,function(d){return String(d.charCodeAt(0)-1776)})
+  .toLowerCase()
+  .replace(/[^0-9a-z\u0600-\u06FF\s]/g,' ')
+  .replace(/\s+/g,' ').trim();
+ return t}
+function ckLev(a,b){
+ var n=a.length,m=b.length;
+ if(!n)return m;if(!m)return n;
+ var prev=[],i,j;
+ for(j=0;j<=m;j++)prev[j]=j;
+ for(i=1;i<=n;i++){
+  var cur=[i];
+  for(j=1;j<=m;j++){
+   cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a.charAt(i-1)==b.charAt(j-1)?0:1))}
+  prev=cur}
+ return prev[m]}
+function ckSupScore(a,b){
+ var A1=ckSupNorm(a),B1=ckSupNorm(b);
+ if(!A1||!B1)return 0;
+ if(A1==B1)return 1;
+ var L=Math.max(A1.length,B1.length);
+ var r=1-ckLev(A1,B1)/L;
+ if(A1.indexOf(B1)>-1||B1.indexOf(A1)>-1){var mn=Math.min(A1.length,B1.length);r=Math.max(r,mn>=4?0.95:0.8)}
+ var ta=A1.split(' '),tb=B1.split(' '),hit=0;
+ ta.forEach(function(t){if(t&&tb.indexOf(t)>-1)hit++});
+ var jac=hit/Math.max(1,(ta.length+tb.length-hit));
+ return Math.max(r,jac*0.95)}
+/* بيرجّع أحسن مورد لو الفرق واضح، وإلا «مراجعة» */
+function ckSupMatch(raw){
+ var list=(A.sups||[]).filter(function(x){return x&&x.name});
+ if(!list.length||!ckSupNorm(raw))return{ok:0,id:'',name:'',score:0,second:0,why:list.length?'':'مفيش موردين مسجلين'};
+ var best=null,second=0;
+ list.forEach(function(x){
+  var sc=ckSupScore(raw,x.name);
+  if(!best||sc>best.score){if(best)second=best.score;best={id:x.id,name:x.name,score:sc}}
+  else if(sc>second)second=sc});
+ var TH=0.85;
+ if(best.score>=0.999)return{ok:1,id:best.id,name:best.name,score:best.score,second:second,why:''};
+ if(best.score>=TH&&(best.score-second)>=0.06)return{ok:1,id:best.id,name:best.name,score:best.score,second:second,why:''};
+ if(best.score>=TH)return{ok:0,id:'',name:'',score:best.score,second:second,why:'أكتر من مورد قريب بنفس الدرجة — مراجعة',cand:best};
+ return{ok:0,id:'',name:'',score:best.score,second:second,why:'مفيش مورد قريب',cand:best}}
+/* قراءة الصف من السجل المحفوظ (استحقاق/مورد معدّلين بإيد رابي) */
+function ckStOf(no){var st=(A.ckState&&A.ckState.cheques)||{};return st[ckStrip0(no)]||null}
+function ckRowDue(x){var c=ckStOf(x&&x.no);return (c&&c.due)?c.due:((x&&x.due)||'')}
+function ckRowName(x){var c=ckStOf(x&&x.no);return (c&&c.supName)?c.supName:((x&&(x.supName||x.name))||'')}
+function ckSupEditRow(k){A.ckSupEdit=(A.ckSupEdit==k?'':k);render()}
+/* رابي يختار المورد بإيده */
+function ckSupSet(k,supId){
+ var st=ckState().cheques[k];if(!st)return;
+ if(!supId){st.supId='';st.supName='';st.supManual=1;st.supFlag='none'}
+ else{var s=spSup(supId);st.supId=supId;st.supName=s.name||'';st.supManual=1;st.supFlag='ok'}
+ try{aud('ربط شيك بمورد',k,st.no||'',(st.supName||'بدون'))}catch(e){}
+ ckStateSave().then(function(){render();toast(st.supName?('اتربط على '+st.supName):'اتشال ربط المورد')},
+  function(){render();toast('تعذّر الحفظ')})}
+/* أرقام عربية/فارسية → إنجليزية (للقراءة بس، مش للاسم) */
+function ckArDig(s){return String(s==null?'':s)
+ .replace(/[\u0660-\u0669]/g,function(d){return String(d.charCodeAt(0)-1632)})
+ .replace(/[\u06F0-\u06F9]/g,function(d){return String(d.charCodeAt(0)-1776)})}
+/* البيان: «رقم الشيك + اسم المورد + يوم-شهر».
+   الاسم بيتنقل بالحرف — مفيش أي استبدال حروف عربي هنا ولا في أي مكان تاني.
+   التاريخ: لو اليوم والشهر الاتنين ≤ 12 بناخد الأقرب لتاريخ المعاملة،
+   وبنعلّم الصف «تقديري» عشان رابي يراجعه ويعدّله لو غلط. */
 function ckNoteParts(note,refDate){
- var t=upCollapse(note);
+ var t=upCollapse(ckArDig(note));
  var m=t.match(/(\d{1,2})\s*[-\/]\s*(\d{1,2})\s*$/);
- var due='',d=0,mo=0;
+ var due='',d=0,mo=0,guess=0;
  if(m){d=+m[1];mo=+m[2];t=t.slice(0,m.index).trim()}
  var runs=t.match(/\d{5,}/g)||[];
  var no=runs.length?runs.sort(function(a,b){return b.length-a.length})[0]:'';
  if(no)t=t.replace(no,' ');
  var name=upCollapse(t).replace(/^[\s\/\-\:\.]+|[\s\/\-\:\.]+$/g,'');
- if(mo>12&&d<=12){var sw=d;d=mo;mo=sw}
- if(mo<1||mo>12||d<1||d>31){d=0;mo=0}
  if(d&&mo){
   var rd=refDate||ymd(new Date()),y=+rd.slice(0,4);
-  due=y+'-'+pad(mo)+'-'+pad(d);
-  var diffDays=(new Date(rd)-new Date(due))/86400000;
-  if(diffDays>45)due=(y+1)+'-'+pad(mo)+'-'+pad(d)}
- return{no:no,name:name,due:due}}
+  var mk=function(dd,mm){
+   if(mm<1||mm>12||dd<1||dd>31)return null;
+   var v=y+'-'+pad(mm)+'-'+pad(dd),dif=(new Date(rd)-new Date(v))/86400000,g=0;
+   if(dif>45){v=(y+1)+'-'+pad(mm)+'-'+pad(dd);g=1}
+   return{v:v,g:g}};
+  var o1=mk(d,mo),o2=mk(mo,d);
+  if(o1&&o2&&d<=12&&mo<=12){
+   var dd1=Math.abs((new Date(o1.v)-new Date(rd))/86400000),dd2=Math.abs((new Date(o2.v)-new Date(rd))/86400000);
+   var pk=(dd2<dd1)?o2:o1;
+   due=pk.v;guess=pk.g||((pk===o2)?1:0)
+  }else if(o1){due=o1.v;guess=o1.g}
+  else if(o2){due=o2.v;guess=o2.g}
+ }
+ return{no:no,name:name,due:due,guess:guess}}
 function ckParseUnder(rows){
  var hdr=-1,map=null;
  for(var i=0;i<Math.min(rows.length,20);i++){
@@ -6306,7 +6434,7 @@ function ckParseUnder(rows){
   if(!(amt>0))continue;
   var p=ckNoteParts(note||desc,firstDate||ymd(new Date()));
   if(!p.no&&!p.name)continue;
-  list.push({no:p.no,name:p.name,due:p.due,amount:r2(amt),entryDate:upDate(g('date'))||g('date'),
+  list.push({no:p.no,name:p.name,due:p.due,guess:p.guess?1:0,amount:r2(amt),entryDate:upDate(g('date'))||g('date'),
    ref:g('ref'),desc:desc,src:'under'})}
  return{list:list,err:'',meta:{accNo:accNo,from:'',to:'',year:stmtYear,month:stmtMonth}}
 }
@@ -6376,29 +6504,42 @@ function ckMatch(under,bank,meta){
  var today=ymd(new Date()),used={},work=[];
  (under||[]).forEach(function(u){work.push({u:u,st:'',b:null,note:'',moves:0})});
  var amtEq=function(b,u){return Math.abs(spn(b.debit)-spn(u.amount))<=0.02};
+ /* المطابقة بتحتاج الرقم + المبلغ + التاريخ مع بعض. تاريخ استحقاق تقديري ما يوقفش مطابقة. */
+ var dueOk=function(due,dates,guess){
+  if(!due||guess)return true;
+  for(var i=0;i<(dates||[]).length;i++){var d=dates[i];if(d&&d<due)return false}
+  return true};
  var refHit=function(b,u){return ckRefHas(b.ref,u.no)||ckDigits(b.desc).indexOf(ckStrip0(u.no))>-1};
  var groups=ckBankGroups(bank);
  work.forEach(function(w){
   if(w.st)return;
   var no=ckStrip0(w.u.no),idx=groups[no];
   if(!idx||!idx.length)return;
-  var sum=0,last='',ref='',live=0;
+  var sum=0,last='',ref='',live=0,dates=[];
   idx.forEach(function(i){
    if(used[i])return;
    sum+=spn(bank[i].debit)||spn(bank[i].credit)||0;
    if((bank[i].date||'')>last)last=bank[i].date||'';
+   if(bank[i].date)dates.push(bank[i].date);
    if(!ref)ref=bank[i].ref||'';
    live++});
   if(!live)return;
   idx.forEach(function(i){used[i]=1});
   w.b={date:last,debit:r2(sum),ref:ref,desc:''};w.moves=live;
-  if(Math.abs(sum-spn(w.u.amount))<=0.02){w.st='collected'}
-  else{w.st='diff';w.note='فرق مبلغ'}});
+  var amtOk=Math.abs(sum-spn(w.u.amount))<=0.02,okD=dueOk(w.u.due,dates,w.u.guess);
+  if(amtOk&&okD&&live===1){w.st='collected'}
+  else if(amtOk&&okD){w.st='diff';w.note='رقم الشيك متكرر في البنك ('+live+' حركات) — مراجعة'}
+  else if(!amtOk){w.st='diff';w.note=(live>1?'فرق مبلغ · '+live+' حركات':'فرق مبلغ')}
+  else{w.st='diff';w.note='البنك حصّل قبل الاستحقاق — مراجعة'}});
  work.forEach(function(w){
   if(w.st)return;
   for(var i=0;i<(bank||[]).length;i++){
    if(used[i])continue;
-   if(amtEq(bank[i],w.u)&&refHit(bank[i],w.u)){used[i]=1;w.st='collected';w.b=bank[i];w.moves=1;return}}});
+   if(amtEq(bank[i],w.u)&&refHit(bank[i],w.u)){
+    used[i]=1;w.b=bank[i];w.moves=1;
+    if(dueOk(w.u.due,[bank[i].date],w.u.guess)){w.st='collected'}
+    else{w.st='diff';w.note='البنك حصّل قبل الاستحقاق — مراجعة'}
+    return}}});
  work.forEach(function(w){
   if(w.st)return;
   for(var i=0;i<(bank||[]).length;i++){
@@ -6412,7 +6553,10 @@ function ckMatch(under,bank,meta){
  var rows=work.map(function(w){
   var u=w.u,st=w.st||'open';
   var rg=(byNo[ckStrip0(u.no)]||[])[0]||null;
-  return{no:u.no,name:u.name,due:u.due,txDate:u.entryDate||'',amount:spn(u.amount),
+  var SM=ckSupMatch(u.name);
+  return{no:u.no,name:u.name,supRaw:u.name,supId:SM.ok?SM.id:'',supName:SM.ok?SM.name:'',
+   supScore:SM.score,supAuto:SM.ok?1:0,supWhy:SM.ok?'':(SM.why||''),
+   due:u.due,guess:u.guess?1:0,txDate:u.entryDate||'',amount:spn(u.amount),
    status:st,note:w.note||'',moves:w.moves||0,
    bankDate:w.b?w.b.date:'',bankAmt:w.b?spn(w.b.debit):0,bankRef:w.b?(w.b.ref||''):'',
    regId:rg?rg.id:'',regStatus:rg?rg.status:''}});
@@ -6467,11 +6611,33 @@ function ckRCard(){
    if(F=='open')return x.status=='open';
    if(F=='diff')return x.status=='diff';
    return true});
+  var stq=(A.ckState&&A.ckState.cheques)||{};
+  var dueOf=function(x){
+   var k=ckStrip0(x.no),c=stq[k];
+   return{key:k,due:(c&&c.due)?c.due:(x.due||''),guess:(c&&c.dueManual)?0:((c&&c.dueGuess)?1:(x.guess?1:0))}};
   var body=pick.slice().sort(function(a,b){
    var o={diff:0,open:1,collected:2};
    return (o[a.status]-o[b.status])||((a.due||'')<(b.due||'')?-1:1)}).map(function(x){
-   return'<tr><td dir="ltr">'+esc(x.no||'')+'</td><td>'+esc(x.name||'')+'</td>'+
+   var D=dueOf(x);
+   D.due=ckRowDue(x);
+   var SC=(function(){
+    var c=stq[D.key]||{};
+    var id=c.supId||x.supId||'',nm=c.supName||x.supName||'',raw=c.supRaw||x.supRaw||x.name||'';
+    return{id:id,name:nm,raw:raw,manual:!!c.supManual,flag:(c.supFlag||(id?'ok':'none'))}})();
+   var opts=(A.sups||[]).map(function(s){return'<option value="'+esc(s.id)+'"'+(s.id==SC.id?' selected':'')+'>'+esc(s.name||'')+'</option>'}).join('');
+   var nameCell;
+   if(SC.id&&A.ckSupEdit!=D.key){
+    nameCell='<td><b>'+esc(SC.name)+'</b> '+(SC.manual?'<span class="tag t-ok">مربوط بإيدك</span>':'<span class="tag t-ok">مطابق مورد</span>')+
+     (SC.raw&&ckSupNorm(SC.raw)!=ckSupNorm(SC.name)?'<div class="mut" style="font-size:11px">في الملف: '+esc(SC.raw)+'</div>':'')+
+     ' <button class="sm" style="min-height:24px;padding:2px 8px;font-size:11px" onclick="ckSupEditRow(\''+D.key+'\')">تغيير</button></td>'
+   }else{
+    nameCell='<td>'+((!SC.id)?'<div>'+esc(SC.raw)+'</div><span class="tag t-warn">مورد غير مطابق</span>':'')+
+     '<div style="margin-top:4px"><select class="spi" style="width:170px" onchange="ckSupSet(\''+D.key+'\',this.value)">'+
+      '<option value="">— اختار المورد —</option>'+opts+'</select></div></td>'}
+   return'<tr><td dir="ltr">'+esc(x.no||'')+'</td>'+nameCell+
     '<td dir="ltr">'+esc(x.txDate||'')+'</td>'+
+    '<td><input class="spi" type="date" style="width:138px" value="'+esc(D.due)+'" onchange="ckDueSet(\''+D.key+'\',this.value)">'+
+     (D.guess?' <span class="mut" style="font-size:10px" title="تاريخ متقدّر من البيان — عدّله لو غلط">تقديري</span>':'')+'</td>'+
     '<td class="n">'+f2(x.amount)+'</td><td>'+ckRTag(x.status)+(x.note?' <span class="mut" style="font-size:11px">'+esc(x.note)+'</span>':'')+'</td>'+
     '<td dir="ltr">'+esc(x.bankDate||'')+'</td><td class="n">'+(x.bankAmt?f2(x.bankAmt):'')+'</td>'+
     '<td dir="ltr">'+esc(x.bankRef||'')+(x.moves>1?' <span class="tag t-mut">'+x.moves+' حركات</span>':'')+'</td>'+
@@ -6481,8 +6647,8 @@ function ckRCard(){
    chip('collected','متحصل ('+rep.totals.nCollected+')')+chip('open','مفتوح ('+rep.totals.nPending+')')+
    chip('diff','فروقات ('+rep.totals.nDiff+')')+
    '<button class="sm" style="margin-inline-start:auto" onclick="ckrPrintFilter()">تقرير اللي ظاهر</button></div>'+
-   '<div class="sc" style="margin-top:6px"><table class="spt"><thead><tr><th>رقم الشيك</th><th>المورد</th><th>تاريخ المعاملة</th><th>المبلغ</th><th>الحالة</th><th>تاريخ التحصيل</th><th>مبلغ البنك</th><th>مرجع البنك</th><th>عندنا</th></tr></thead><tbody>'+
-   (body||'<tr><td colspan="9" class="mut">مفيش صفوف في الفلتر ده.</td></tr>')+'</tbody></table></div>';
+   '<div class="sc" style="margin-top:6px"><table class="spt"><thead><tr><th>رقم الشيك</th><th>المورد</th><th>تاريخ المعاملة</th><th>الاستحقاق</th><th>المبلغ</th><th>الحالة</th><th>تاريخ التحصيل</th><th>مبلغ البنك</th><th>مرجع البنك</th><th>عندنا</th></tr></thead><tbody>'+
+   (body||'<tr><td colspan="10" class="mut">مفيش صفوف في الفلتر ده.</td></tr>')+'</tbody></table></div>';
   if(rep.bankOnly.length){
    det+='<div class="hd" style="margin-top:10px">تحصيل في البنك مش معروف مصدره — مفيش شيك بالرقم ده في تقرير التحصيل ('+rep.bankOnly.length+')</div>'+
     '<div class="sc"><table class="spt"><thead><tr><th>التاريخ</th><th>البيان</th><th>رقم المستند</th><th>مدين</th></tr></thead><tbody>'+
@@ -6499,7 +6665,7 @@ function ckRCard(){
    (rep?'<button class="sm" onclick="ckrPrint()">طباعة تقرير المقاصة</button>':'')+
    '<button class="sm" onclick="printCkOpen()">تقرير اللي لسه ما اتحصلش</button>'+
    (rep?'<button class="sm" onclick="ckrReset()">مسح</button>':'')+'</div>'+
-  '<div class="hint">بيقرا كشف «أوراق دفع» من النظام (HTML/CSV) وكشف البنك (XLS/XLSX/CSV/HTML). المطابقة: نفس المبلغ + رقم الشيك جوه رقم مستند البنك أو البيان. اللي يطابق بيتحول «محصّل» في سجل الشيكات وبيتسجل حركة في البنك.</div>'+
+  '<div class="hint">بيقرا كشف «أوراق دفع» من النظام (HTML/CSV) وكشف البنك (XLS/XLSX/CSV/HTML). المطابقة بتحتاج التلاتة مع بعض: رقم الشيك + المبلغ + تاريخ الاستحقاق (البنك ما يكونش حصّل قبل الاستحقاق). لو رقم الشيك اتكرر في البنك أو التاريخ مش متوافق، الصف بيتعلّم «مراجعة» وما بيتحولش محصّل. الأسماء بتتنقل من الملف بالحرف، وتاريخ الاستحقاق تقدر تعدّله لكل شيك من الجدول.</div>'+
   (r.errs&&r.errs.length?'<ul class="upl">'+r.errs.map(function(e){return'<li>'+esc(e)+'</li>'}).join('')+'</ul>':'')+
   (r.done?'<div class="hint" style="margin-top:6px">آخر مقاصة: اتحصّل '+r.done.n+' شيك بإجمالي '+f2(r.done.tot)+' — '+esc(r.done.at||'')+'</div>':'')+
   (r.merge?'<div class="hint" style="margin-top:6px">تحديث السجل: '+r.merge.added+' شيك جديد · '+r.merge.collected+' بقوا متحصّلين · '+r.merge.changed+' اتغيروا · '+r.merge.same+' زي ما هم</div>':'')+
@@ -6539,6 +6705,8 @@ function ckrConfirm(){
   if(!x.regId)return;
   var c=(A.cheques||[]).filter(function(z){return z.id==x.regId})[0];
   if(!c||c.status=='collected')return;
+  var stc=ckStOf(x.no);
+  if(stc&&stc.supId&&!c.sup){c.sup=stc.supId;c.supName=stc.supName||''}
   c.status='collected';c.collectedAt=x.bankDate||today;
   jobs.push(W('cheques/'+c.id,{status:'collected',collectedAt:c.collectedAt},true));
   if(c.bankId){
@@ -6608,19 +6776,20 @@ function ppRows(){
  Object.keys(st).forEach(function(k){
   var c=st[k];if(!k||!c)return;
   var amt=spn(c.amount),bAmt=spn(c.bankAmt),col=(c.status=='collected'),hasD=!!(bAmt&&Math.abs(amt-bAmt)>0.005);
-  out.push({key:'pp:cr:'+k,acc:'paperpay',dir:'credit',no:c.no||'',name:c.name||'',
-   amount:amt,date:c.txDate||'',due:c.due||'',status:col?'collected':'open',
+  var nm=c.supName||c.name||'';
+  out.push({key:'pp:cr:'+k,acc:'paperpay',dir:'credit',no:c.no||'',
+   amount:amt,date:c.txDate||'',due:c.due||'',status:col?'collected':'open',name:nm,sup:c.supId||'',
    kind:'شيك تحت التحصيل',ref:c.bankRef||'',chk:k,hasDiff:hasD,due:c.due||''});
   if(col){
-   out.push({key:'pp:dr:'+k,acc:'paperpay',dir:'debit',no:c.no||'',name:c.name||'',
-    amount:amt,date:c.bankDate||'',status:'collected',kind:'تحصيل شيك',ref:c.bankRef||'',chk:k,hasDiff:hasD,due:c.due||''});
-   out.push({key:'bk:cr:'+k,acc:'bank',dir:'credit',no:c.no||'',name:c.name||'',
-    amount:amt,date:c.bankDate||'',status:'collected',kind:'تحصيل شيك من البنك',ref:c.bankRef||'',chk:k,hasDiff:hasD,due:c.due||''});
+   out.push({key:'pp:dr:'+k,acc:'paperpay',dir:'debit',no:c.no||'',
+    amount:amt,date:c.bankDate||'',status:'collected',name:nm,sup:c.supId||'',kind:'تحصيل شيك',ref:c.bankRef||'',chk:k,hasDiff:hasD,due:c.due||''});
+   out.push({key:'bk:cr:'+k,acc:'bank',dir:'credit',no:c.no||'',
+    amount:amt,date:c.bankDate||'',status:'collected',name:nm,sup:c.supId||'',kind:'تحصيل شيك من البنك',ref:c.bankRef||'',chk:k,hasDiff:hasD,due:c.due||''});
   }
   if(bAmt&&Math.abs(amt-bAmt)>0.005){
    var d=r2(amt-bAmt),st2=ppDiffSettled(k);
-   out.push({key:'df:'+k,acc:'diffs',dir:(d>0?'debit':'credit'),no:c.no||'',name:c.name||'',
-    amount:Math.abs(d),date:c.bankDate||c.txDate||'',status:st2?'settled':'open',
+   out.push({key:'df:'+k,acc:'diffs',dir:(d>0?'debit':'credit'),no:c.no||'',
+    amount:Math.abs(d),date:c.bankDate||c.txDate||'',status:st2?'settled':'open',name:nm,sup:c.supId||'',
     kind:'فرق مبلغ',ref:c.bankRef||'',chk:k,chkAmt:amt,bankAmt:bAmt,settledAt:st2?st2.at:0,due:c.due||''});
   }
  });
@@ -6726,10 +6895,13 @@ function ppView(){
  var totRows=isDiff
   ?('<tr><td colspan="4" class="c"><b>إجمالي المفتوح ('+ct.open.n+')</b></td><td colspan="4" class="n"><b>'+f2(ct.open.amt)+'</b></td><td></td></tr>'+
     '<tr><td colspan="4" class="c"><b>إجمالي المسوّى ('+ct.settled.n+')</b></td><td colspan="4" class="n"><b>'+f2(ct.settled.amt)+'</b></td><td></td></tr>')
-  :('<tr><td colspan="4" class="c"><b>إجمالي المتحصل ('+ct.col.n+' شيك)</b></td><td colspan="4" class="n"><b>'+f2(ct.col.amt)+'</b></td><td></td></tr>'+
+  :('<tr><td colspan="4" class="c"><b>إجمالي المدين</b></td><td colspan="4" class="n"><b>'+f2(t.dr)+'</b></td><td></td></tr>'+
+    '<tr><td colspan="4" class="c"><b>إجمالي الدائن</b></td><td colspan="4" class="n"><b>'+f2(t.cr)+'</b></td><td></td></tr>'+
+    '<tr><td colspan="4" class="c"><b>إجمالي المتحصل ('+ct.col.n+' شيك)</b></td><td colspan="4" class="n"><b>'+f2(ct.col.amt)+'</b></td><td></td></tr>'+
     '<tr><td colspan="4" class="c"><b>إجمالي المفتوح ('+ct.open.n+' شيك)</b></td><td colspan="4" class="n"><b>'+f2(ct.open.amt)+'</b></td><td></td></tr>'+
     '<tr><td colspan="4" class="c"><b>إجمالي الفروقات</b></td><td colspan="4" class="n"><b>'+f2(ct.diff.amt)+'</b></td><td></td></tr>'+
-    '<tr><td colspan="4" class="c"><b>الرصيد الختامي</b></td><td colspan="4" class="n"><b>'+f2(lastBal)+'</b></td><td></td></tr>');
+    '<tr><td colspan="4" class="c"><b>الرصيد الختامي</b></td><td colspan="4" class="n"><b>'+f2(allBal)+'</b></td><td></td></tr>'+
+    '<tr><td colspan="4" class="c mut" style="font-size:11.5px">الظاهر بعد الفلتر ('+L.length+' حركة)</td><td colspan="4" class="c" style="font-size:11.5px">مدين '+f2(t.dr)+' · دائن '+f2(t.cr)+' · الصافي '+f2(t.bal)+'</td><td></td></tr>');
  var sum='<div class="hint">حركات: <b>'+L.length+'</b> · مدين <b>'+f2(t.dr)+'</b> · دائن <b>'+f2(t.cr)+'</b> · الرصيد <b>'+f2(t.bal)+'</b><br>'+
   'تحت التحصيل = دائن '+esc(ppAccName(tab))+' · عند التحصيل = مدين '+esc(ppAccName(tab))+(tab=='paperpay'?' / دائن '+esc(bn):'')+'</div>';
  return'<div class="shell"><aside class="side">'+
@@ -6747,15 +6919,15 @@ function ppView(){
   '<div class="card"><div class="sc"><table class="spt sptw" style="min-width:680px"><thead><tr><th>التاريخ</th><th>الاستحقاق</th><th>رقم الشيك</th><th>المورد</th>'+
    '<th>مدين</th><th>دائن</th><th>الرصيد</th><th>الحالة</th><th></th></tr></thead><tbody>'+
    (body||('<tr><td colspan="9" class="mut">'+(Object.keys((A.ckState&&A.ckState.cheques)||{}).length?(isDiff?'مفيش فروقات — كل الشيكات مطابقة للبنك':'مفيش حركات في الفلتر ده'):'مفيش حركات. ارفع الملفين في شاشة الشيكات الأول')+'</td></tr>'))+
-   (L.length?totRows:'')+'</tbody></table></div>'+
-   (L.length?'<div class="hint" style="margin-top:6px">الرصيد جاري على الحساب بالترتيب · الرصيد الختامي = رصيد آخر سطر ظاهر'+
-    ((A.ppFrom||A.ppTo)?' · رصيد الحساب كله <b>'+f2(allBal)+'</b>':'')+'</div>':'')+
+   totRows+'</tbody></table></div>'+
+   '<div class="hint" style="margin-top:6px">الرصيد الختامي = رصيد الحساب كله ومش بيتغير بالفلتر · الرصيد في العمود جاري على كل حركات الحساب بالترتيب</div>'+
   '</div></main></div>'}
 function ppHTML(acc,L){
  var bn=ppBankName();
  if(!L)L=ppFilterRows(ppLedger(acc),ppFilterOf(),acc);
  var t=ppTotals(L),ct=ppChequeTotals(L),today=ymd(new Date());
- var lastBal=L.length?L[L.length-1].bal:0;
+ var fullL=ppLedger(acc);
+ var lastBal=fullL.length?fullL[fullL.length-1].bal:0;
  var rows=L.map(function(x){
   return'<tr><td class="c" dir="ltr">'+esc(x.date||'—')+'</td><td class="c" dir="ltr">'+esc(x.due||'—')+'</td><td>'+esc(x.kind)+'</td>'+
    '<td class="c" dir="ltr">'+esc(x.no||'')+'</td><td>'+esc(x.name||'')+'</td>'+
@@ -6763,11 +6935,14 @@ function ppHTML(acc,L){
    '<td class="n">'+(x.dir=='credit'?f2(x.amount):'')+'</td>'+
    '<td class="n">'+f2(x.bal)+'</td>'+
    '<td class="c">'+(x.status=='collected'?'متحصل':'مفتوح')+'</td></tr>'});
- var foot=(L.length?('<tr><td colspan="5" class="c"><b>إجمالي الحركات ('+L.length+')</b></td><td class="n"><b>'+f2(t.dr)+'</b></td><td class="n"><b>'+f2(t.cr)+'</b></td><td class="n"><b>'+f2(t.bal)+'</b></td><td></td></tr>'+
+ var foot=('<tr><td colspan="5" class="c"><b>إجمالي الحركات ('+L.length+')</b></td><td class="n"><b>'+f2(t.dr)+'</b></td><td class="n"><b>'+f2(t.cr)+'</b></td><td class="n"><b>'+f2(t.bal)+'</b></td><td></td></tr>'+
+   '<tr><td colspan="5" class="c"><b>إجمالي المدين</b></td><td colspan="4" class="n"><b>'+f2(t.dr)+'</b></td></tr>'+
+   '<tr><td colspan="5" class="c"><b>إجمالي الدائن</b></td><td colspan="4" class="n"><b>'+f2(t.cr)+'</b></td></tr>'+
    '<tr><td colspan="5" class="c"><b>إجمالي المتحصل ('+ct.col.n+' شيك)</b></td><td colspan="4" class="n"><b>'+f2(ct.col.amt)+'</b></td></tr>'+
    '<tr><td colspan="5" class="c"><b>إجمالي المفتوح ('+ct.open.n+' شيك)</b></td><td colspan="4" class="n"><b>'+f2(ct.open.amt)+'</b></td></tr>'+
    '<tr><td colspan="5" class="c"><b>إجمالي الفروقات</b></td><td colspan="4" class="n"><b>'+f2(ct.diff.amt)+'</b></td></tr>'+
-   '<tr><td colspan="5" class="c"><b>الرصيد الختامي</b></td><td colspan="4" class="n"><b>'+f2(lastBal)+'</b></td></tr>'):'');
+   '<tr><td colspan="5" class="c"><b>الرصيد الختامي</b></td><td colspan="4" class="n"><b>'+f2(lastBal)+'</b></td></tr>'+
+   '<tr><td colspan="5" class="c" style="font-size:10.5px">الظاهر بعد الفلتر ('+L.length+' حركة)</td><td colspan="4" class="n" style="font-size:10.5px"><b>مدين '+f2(t.dr)+' · دائن '+f2(t.cr)+' · الصافي '+f2(t.bal)+'</b></td></tr>');
  return'<div class="st">'+
   sheetHead('تقرير '+(acc=='paperpay'?'أوراق الدفع':bn),
    '<div>الحساب: '+esc(acc=='paperpay'?'أوراق الدفع':bn)+'</div>'+
@@ -6777,7 +6952,7 @@ function ppHTML(acc,L){
    '<div>الرصيد الختامي: <span dir="ltr">'+f2(lastBal)+'</span></div>')+
   '<table class="sttbl"><thead><tr><th>التاريخ</th><th>الاستحقاق</th><th>البيان</th><th>رقم الشيك</th><th>المورد</th><th>مدين</th><th>دائن</th><th>الرصيد</th><th>الحالة</th></tr></thead><tbody>'+
   (rows.length?rows.join(''):'<tr><td colspan="9" class="c">مفيش حركات</td></tr>')+foot+'</tbody></table>'+
-  '<div class="hint" style="margin-top:8px">تحت التحصيل = دائن · عند التحصيل = مدين'+(acc=='paperpay'?' / دائن '+esc(bn):'')+' · الفروقات على حساب «فروقات».</div>'+
+  '<div class="hint" style="margin-top:8px">تحت التحصيل = دائن · عند التحصيل = مدين'+(acc=='paperpay'?' / دائن '+esc(bn):'')+' · الفروقات على حساب «فروقات». الرصيد الختامي = رصيد الحساب كله مش رصيد الصفوف الظاهرة.</div>'+
   '</div>'}
 function ppDiffHTML(L){
  if(!L)L=ppFilterRows(ppRows().filter(function(x){return x.acc=='diffs'}),ppFilterOf(),'diffs');
@@ -6810,7 +6985,8 @@ function ppPrint(){
  doPrintSheet(ppHTML(tab))}
 function ppXLRows(acc,L){
  var bn=ppBankName(),t=ppTotals(L),ct=ppChequeTotals(L);
- var lastBal=L.length?L[L.length-1].bal:0;
+ var fullL=ppLedger(acc);
+ var lastBal=fullL.length?fullL[fullL.length-1].bal:0;
  var R=[['تقرير '+(acc=='paperpay'?'أوراق الدفع':(acc=='diffs'?'فروقات':bn))],
   ['الشركة',coName()],['الحساب',acc=='paperpay'?'أوراق الدفع':(acc=='diffs'?'فروقات':bn)],
   ['الفلتر',ppFilterLabel(acc)],['الاستحقاق من',A.ppFrom||''],['الاستحقاق إلى',A.ppTo||''],
@@ -6831,10 +7007,13 @@ function ppXLRows(acc,L){
   x.status=='collected'?'متحصل':(x.status=='settled'?'مسوّى':'مفتوح')])});
  R.push([]);
  R.push(['إجمالي الحركات',L.length+' حركة','','','',xlNum(t.dr),xlNum(t.cr),xlNum(t.bal),'']);
+ R.push(['إجمالي المدين','','','','',xlNum(t.dr),'','','']);
+ R.push(['إجمالي الدائن','','','','','',xlNum(t.cr),'','']);
  R.push(['إجمالي المتحصل',ct.col.n+' شيك','','','',xlNum(ct.col.amt),'','','']);
  R.push(['إجمالي المفتوح',ct.open.n+' شيك','','','',xlNum(ct.open.amt),'','','']);
  R.push(['إجمالي الفروقات','','','','',xlNum(ct.diff.amt),'','','']);
  R.push(['الرصيد الختامي','','','','','','',xlNum(lastBal),'']);
+ R.push(['الظاهر بعد الفلتر',L.length+' حركة','','','',xlNum(t.dr),xlNum(t.cr),xlNum(t.bal),'']);
  return R}
 function ppExcel(){
  var tab=A.ppTab||'paperpay',acc=tab;
