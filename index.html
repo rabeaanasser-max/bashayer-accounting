@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v6328306597";
+var BUILD="v3081772818";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -1990,7 +1990,9 @@ var NAVL=[
  ['dc','عقود الخصم','M19 5L5 19M8 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5M16 15.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5'],
  ['mt','مطابقة فاتورة المورد','M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9'],
  ['ck','الشيكات','M2 7h20v10H2zM2 11h20'],
- ['pp','القيود','M9 5h6M9 12h6M9 19h6M4 5h.01M4 12h.01M4 19h.01']
+ ['pp','القيود','M9 5h6M9 12h6M9 19h6M4 5h.01M4 12h.01M4 19h.01'],
+ ['rep','تقارير','M4 20V6M10 20V10M16 20V4M22 20H2'],
+ ['usr','المستخدمون','M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8M19 8v6M22 11h-6']
 ];
 function ico(d){return'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+d+'"/></svg>'}
 function navOpen(v){var s=document.getElementById('navsheet');if(!s)return;if(v)s.classList.add('show');else s.classList.remove('show')}
@@ -2004,13 +2006,13 @@ function navItem(x,cls){return'<button class="'+(cls||'nv')+(A.nav==x[0]?' on':'
 function shell(){
  var cur=NAVL.filter(function(x){return x[0]==A.nav})[0]||NAVL[0];
  var side=NAVL.map(function(x){return navItem(x,'nv')}).join('');
- var TABS=[['st','الموردين'],['cl','المطالبة'],['up','الفواتير'],['dc','العقود']];
+ var TABS=[['st','الموردين'],['cl','المطالبة'],['up','الفواتير'],['dc','العقود'],['rep','تقارير']];
  var tabs=TABS.map(function(x){
   var it=NAVL.filter(function(y){return y[0]==x[0]})[0];
   return'<button class="tabb'+(A.nav==x[0]?' on':'')+'" onclick="setNav(\''+x[0]+'\')">'+ico(it[2])+'<span>'+x[1]+'</span></button>'}).join('')+
   '<button class="tabb'+(['dash','prep','mt','ck','pp'].indexOf(A.nav)>-1?' on':'')+'" onclick="navOpen(1)">'+ico('M5 12h.01M12 12h.01M19 12h.01')+'<span>المزيد</span></button>';
  var more=NAVL.filter(function(x){return['dash','prep','mt','ck','pp'].indexOf(x[0])>-1}).map(function(x){return navItem(x,'nv')}).join('');
- var view=(A.nav=='dash'?dashView():A.nav=='st'?stView():A.nav=='cl'?clView():A.nav=='dn'?dnView():A.nav=='grp'?grpView():A.nav=='prep'?prepView():A.nav=='creg'?claimRegView():A.nav=='up'?upView():A.nav=='dc'?dcView():A.nav=='mt'?mtView():A.nav=='ck'?ckView():ppView());
+ var view=(A.nav=='dash'?dashView():A.nav=='st'?stView():A.nav=='cl'?clView():A.nav=='dn'?dnView():A.nav=='grp'?grpView():A.nav=='prep'?prepView():A.nav=='creg'?claimRegView():A.nav=='up'?upView():A.nav=='dc'?dcView():A.nav=='mt'?mtView():A.nav=='ck'?ckView():A.nav=='usr'?usersView():A.nav=='rep'?repView():ppView());
  return'<header class="appbar">'+
    '<button class="hamb" onclick="navOpen(1)" aria-label="القائمة">'+ico('M3 6h18M3 12h18M3 18h18')+'</button>'+
    '<button class="navtg" id="navtg" onclick="navToggle()" aria-pressed="'+(A.navOff?'true':'false')+'" title="إظهار/إخفاء القايمة" aria-label="إظهار/إخفاء القايمة">'+ico('M4 4h16v16H4zM10 4v16')+'</button>'+
@@ -2641,7 +2643,13 @@ function DEL(p){
   return FS.deleteDoc(FS.doc(DB,p))
  }catch(e){return Promise.reject(e)}}
 function aud(act,target,targetName,det){
- try{FS.addDoc(FS.collection(DB,'audit'),{by:A.uid,at:FS.serverTimestamp(),act:act,target:String(target||''),targetName:targetName||'',det:det||''})}catch(e){}
+ /* سجل التدقيق fire-and-forget: لو اتأخر أو اترفض ما يأثرش على أي حفظ أساسي ولا يطلّع أي رسالة */
+ try{
+  if(!dbReady()||typeof FS.addDoc!=='function')return;
+  var pr=FS.addDoc(FS.collection(DB,'audit'),{by:A.uid,byName:A.name||'',at:FS.serverTimestamp(),
+   act:act,target:String(target||''),targetName:targetName||'',det:det||''});
+  if(pr&&pr.then)pr.then(function(){},function(){});
+ }catch(e){}
 }
 /* ---------- تحميل ---------- */
 async function loadData(){
@@ -2701,6 +2709,7 @@ async function loadData(){
   var dfs=await FS.getDoc(FS.doc(DB,'ckrec/dfsettle'));
   if(dfs.exists()){var dd=dfs.data()||{};A.dfSettle=dd.items||{}}
  }catch(e){}
+ try{await usersLoad()}catch(e){}
  A.loaded=true;
  spBuildIdx();
  try{await autoMergeSup()}catch(e){}
@@ -5280,10 +5289,12 @@ function prepFromAcfg(c){
  out.sort(function(a,b){return String(a.date||'').localeCompare(String(b.date||''))});
  return out}
 /* حفظ آمن: لو الحفظ فشل، الشاشة تفضل شغالة */
-function prepSave(id,data,merge){
+function prepSave(id,data,merge,extra){
  try{
   /* كل المواعيد بتتحفظ في خريطة واحدة جوه acfg/main — مسار مسموح، مفيش حاجة تتعمل deploy */
   var m={};(A.prep||[]).forEach(function(r){if(r&&r.id)m[r.id]=r});
+  /* السطر المحذوف مش موجود في A.prep، فلازم يتكتب صريح بعلامة deleted عشان يتمسح من التخزين */
+  if(extra&&id)m[id]=extra;
   return W('acfg/main',{prep:m},{merge:true})||Promise.resolve()}
  catch(e){return Promise.reject(e)}}
 function prepById(id){return prepAll().filter(function(x){return x.id==id})[0]||null}
@@ -5457,8 +5468,11 @@ function prepRefreshAll(){
  render();toast('اتحدث '+n+' مطالبة')}
 function prepDel(id){
  var r=prepById(id);if(!r)return;
+ var del={};for(var k in r)if(k!='_srv')del[k]=r[k];
+ del.id=id;del.deleted=1;del.deletedAt=Date.now();
  A.prep=prepAll().filter(function(x){return x.id!=id});
- prepSave(id,{deleted:1},1).then(null,function(){});
+ /* الحذف بيتكتب في التخزين فورًا — قبل كده كان بيختفي من الشاشة بس ويرجع بعد الرفرش */
+ prepSave(id,null,1,del).then(null,function(){toast('الحذف اتنفذ على الشاشة بس ما اتحفظش — جرّب تاني')});
  aud('حذف موعد مطالبة',r.sup,r.supName,'فترة '+r.from+' → '+r.to);
  render();toast('الموعد اتشال')}
 /* فتح المطالبة المحضّرة */
@@ -5867,6 +5881,369 @@ function exportClaimReg(){
  if(!R.length){toast('مفيش مطالبات للتصدير');return}
  xlDownload(fnL('سجل-المطالبات-','claims-register-')+xlDateTag()+'.xlsx',xlClaimReg(R),'سجل المطالبات');
  aud('تصدير Excel سجل المطالبات','','',R.length+' مطالبة')}
+
+/* ===== تقارير: حركة مطالبات مورد في فترة ===== */
+function repSug(){
+ var q=upNorm(A.repQ||'');
+ if(!q||A.repSup)return'';
+ var L=(A.sups||[]).filter(function(s){
+  return upNorm(s.name||'').indexOf(q)>-1||upNorm(s.code||'').indexOf(q)>-1}).slice(0,8);
+ if(!L.length)return'<div class="cregsug"><div class="sug mut">مفيش مورد بالاسم ده</div></div>';
+ return'<div class="cregsug">'+L.map(function(s){
+  return'<button class="sug" onclick="repPick(\''+esc(s.id)+'\',\''+esc(String(s.name||'').replace(/'/g,' '))+'\')">'+
+   esc(s.name||'')+(s.code?' <span class="mut">'+esc(s.code)+'</span>':'')+'</button>'}).join('')+'</div>'}
+function repQ(v){A.repQ=v;clearTimeout(repQ.t);repQ.t=setTimeout(function(){render()},200)}
+function repPick(id,name){
+ A.repSup=id;A.repQ=name||'';
+ if(!A.repFrom)A.repFrom=A.from||'';
+ if(!A.repTo)A.repTo=A.to||'';
+ render()}
+function repClear(){A.repSup='';A.repQ='';render()}
+function repSetD(k,v){A['rep'+k]=v;render()}
+function repRows(){
+ if(!A.repSup)return[];
+ var f=A.repFrom||'',t=A.repTo||'';
+ return claimRegRows().filter(function(r){
+  if(r.sup!=A.repSup)return false;
+  if(f&&r.to&&r.to<f)return false;
+  if(t&&r.from&&r.from>t)return false;
+  return true})}
+function repName(){
+ if(!A.repSup)return'';
+ var s=spSup(A.repSup)||{};return s.name||''}
+function repClaimsView(){
+ var R=repRows(),T=claimRegTotals(R),nm=repName();
+ var rows=R.map(function(r){
+  return'<tr><td dir="ltr" class="c">'+esc(r.no||'—')+'</td>'+
+   '<td dir="ltr" class="c" style="white-space:nowrap">'+esc(r.date||'')+'</td>'+
+   '<td dir="ltr" class="c" style="white-space:nowrap">'+esc(r.from)+' → '+esc(r.to)+'</td>'+
+   '<td class="n">'+f2(r.gross)+'</td><td class="n">'+f2(r.ret)+'</td>'+
+   '<td class="n">'+f2(r.cdsVal)+'</td><td class="n">'+f2(r.cdsTax)+'</td>'+
+   '<td class="n">'+f2(r.pay)+'</td><td class="n b">'+f2(r.net)+'</td>'+
+   '<td class="c">'+claimStatusTag(r.st)+'</td>'+
+   '<td class="c"><button class="sm" onclick="claimRegOpen(\''+esc(r.id)+'\')">فتح</button></td></tr>'}).join('');
+ return'<div class="shell" style="display:block"><main class="main">'+
+  '<div class="bar"><div class="ttl">تقارير</div><div class="acts">'+repTypeSwitch()+'<span class="mut">حركة مطالبات مورد في فترة</span></div></div>'+
+  '<div class="card"><div class="hd">التقرير</div>'+
+   '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">'+
+    '<div style="position:relative;min-width:280px">'+
+     '<label class="mut" style="display:block;font-size:12px">المورد</label>'+
+     '<input id="rep_q" class="spi" style="width:100%" autocomplete="off" placeholder="اكتب اسم المورد أو الكود واختار" value="'+esc(A.repQ||'')+'" oninput="repQ(this.value)">'+
+     repSug()+'</div>'+
+    (A.repSup?'<span class="tag t-ok" style="margin-bottom:8px">'+esc(nm||'')+'</span><button class="sm" style="margin-bottom:8px" onclick="repClear()">تغيير</button>':'')+
+    '<div><label class="mut" style="display:block;font-size:12px">من</label>'+
+     '<input class="spi" type="date" style="width:150px" value="'+esc(A.repFrom||'')+'" onchange="repSetD(\'From\',this.value)"></div>'+
+    '<div><label class="mut" style="display:block;font-size:12px">إلى</label>'+
+     '<input class="spi" type="date" style="width:150px" value="'+esc(A.repTo||'')+'" onchange="repSetD(\'To\',this.value)"></div>'+
+    '<button class="pri" onclick="printRep()">طباعة</button>'+
+    '<button class="sm" onclick="exportRep()">Excel</button>'+
+   '</div>'+
+   '<div class="hint" style="margin-top:8px">بيعرض كل مطالبات المورد اللي فترتها بتتقاطع مع الفترة المختارة، بأرقامها وحالتها.</div></div>'+
+  (A.repSup?('<div class="card"><div class="hd">'+esc(nm||'')+' — '+R.length+' مطالبة</div><div class="sc"><table class="spt sptw"><thead><tr>'+
+   '<th>رقم المطالبة</th><th>التاريخ</th><th>الفترة</th><th>إجمالي الفواتير</th><th>المرتجعات</th><th>الخصومات</th><th>ضريبة الخصم</th><th>المدفوعات</th><th>صافي المطالبة</th><th>الحالة</th><th></th>'+
+   '</tr></thead><tbody>'+(rows||'<tr><td colspan="11" class="mut">مفيش مطالبات للمورد ده في الفترة دي.</td></tr>')+
+   (rows?'<tr class="tot"><td colspan="3">الإجمالي</td><td class="n">'+f2(T.gross)+'</td><td class="n">'+f2(T.ret)+'</td><td class="n">'+f2(T.cds)+'</td><td class="n">'+f2(T.cdsTax)+'</td><td class="n">'+f2(T.pay)+'</td><td class="n b">'+f2(T.net)+'</td><td colspan="2"></td></tr>':'')+
+   '</tbody></table></div></div>')
+   :'<div class="card"><div class="empty">اختار مورد الأول عشان يظهر التقرير.</div></div>')+
+  '</main></div>'}
+function repHTML(R){
+ R=R||repRows();
+ var T=claimRegTotals(R),nm=repName();
+ var rows=R.map(function(r){
+  return'<tr><td dir="ltr">'+esc(r.no||'—')+'</td><td dir="ltr">'+esc(r.date||'')+'</td>'+
+   '<td dir="ltr">'+esc(r.from)+' → '+esc(r.to)+'</td>'+
+   '<td class="n">'+f2(r.gross)+'</td><td class="n">'+f2(r.ret)+'</td><td class="n">'+f2(r.cdsVal)+'</td>'+
+   '<td class="n">'+f2(r.cdsTax)+'</td><td class="n">'+f2(r.pay)+'</td><td class="n b">'+f2(r.net)+'</td>'+
+   '<td class="c">'+esc(claimStatusLabel(r.st))+'</td></tr>'}).join('');
+ return'<div class="st it">'+wmHTML()+
+  sheetHead('حركة مطالبات مورد','<div>المورد: <b>'+esc(nm||'')+'</b></div>'+
+   '<div>الفترة: <span dir="ltr">'+esc(A.repFrom||'')+'</span> → <span dir="ltr">'+esc(A.repTo||'')+'</span></div>'+
+   '<div>تاريخ الطباعة: <span dir="ltr">'+ymd(new Date())+'</span></div>')+
+  '<table class="sttbl"><thead><tr><th>رقم المطالبة</th><th>التاريخ</th><th>الفترة</th><th>إجمالي الفواتير</th>'+
+   '<th>المرتجعات</th><th>الخصومات</th><th>ضريبة الخصم</th><th>المدفوعات</th><th>صافي المطالبة</th><th>الحالة</th>'+
+   '</tr></thead><tbody>'+(rows||'<tr><td colspan="10">مفيش مطالبات في الفترة دي</td></tr>')+
+   '<tr class="tot"><td colspan="3">الإجمالي</td><td class="n">'+f2(T.gross)+'</td><td class="n">'+f2(T.ret)+'</td>'+
+   '<td class="n">'+f2(T.cds)+'</td><td class="n">'+f2(T.cdsTax)+'</td><td class="n">'+f2(T.pay)+'</td><td class="n b">'+f2(T.net)+'</td><td></td></tr>'+
+   '</tbody></table>'+
+  '<div class="stnote">التقرير بيعرض مطالبات المورد اللي فترتها بتتقاطع مع الفترة المختارة، والأرقام محسوبة من فترة كل مطالبة.</div></div>'}
+function printRep(){
+ if(!A.repSup){toast('اختار مورد الأول');return}
+ var R=repRows();
+ if(!R.length){toast('مفيش مطالبات للمورد في الفترة دي');return}
+ doPrintSheet(repHTML(R));
+ aud('طباعة تقرير مطالبات مورد',A.repSup,repName(),'فترة '+(A.repFrom||'')+' → '+(A.repTo||''))}
+function xlRep(R){
+ R=R||repRows();
+ var T=claimRegTotals(R),nm=repName();
+ var out=[['حركة مطالبات مورد'],['الشركة',coName()],['المورد',nm],
+  ['الفترة',(A.repFrom||'')+' إلى '+(A.repTo||'')],['تاريخ التصدير',xlDateTag()],[],
+  ['رقم المطالبة','التاريخ','من','إلى','إجمالي الفواتير','المرتجعات','الخصومات','ضريبة الخصم','المدفوعات','صافي المطالبة','الحالة']];
+ R.forEach(function(r){out.push([r.no||'',r.date||'',r.from||'',r.to||'',xlNum(r.gross),xlNum(r.ret),
+  xlNum(r.cdsVal),xlNum(r.cdsTax),xlNum(r.pay),xlNum(r.net),claimStatusLabel(r.st)])});
+ out.push(['','','','الإجمالي',xlNum(T.gross),xlNum(T.ret),xlNum(T.cds),xlNum(T.cdsTax),xlNum(T.pay),xlNum(T.net),'']);
+ return out}
+function exportRep(){
+ if(!A.repSup){toast('اختار مورد الأول');return}
+ var R=repRows();
+ if(!R.length){toast('مفيش مطالبات للمورد في الفترة دي');return}
+ xlDownload(fnL('تقرير-مطالبات-','supplier-claims-')+(repName()||'').replace(/[\\/:*?"<>|]/g,'')+'-'+xlDateTag()+'.xlsx',xlRep(R),'حركة مطالبات مورد');
+ aud('تصدير Excel تقرير مطالبات مورد',A.repSup,repName(),'فترة '+(A.repFrom||'')+' → '+(A.repTo||''))}
+
+/* ===== تقارير: عقد المورد ===== */
+function repType(){return A.repType=='cons'?'cons':'claims'}
+function repSetType(t){A.repType=(t=='cons')?'cons':'claims';render()}
+function repTypeSwitch(){
+ var b=function(v,txt){return'<button class="seg'+(repType()==v?' on':'')+'" onclick="repSetType(\''+v+'\')">'+txt+'</button>'};
+ return'<div class="segwrap"><span class="seg-l">نوع التقرير</span>'+b('claims','حركة مطالبات')+b('cons','عقود')+'</div>'}
+function repView(){return repType()=='cons'?repConView():repClaimsView()}
+
+/* سنة العقد من فترة العقد نفسها */
+function conYearLabel(c){
+ var fy=String((c&&c.from)||'').slice(0,4),ty=String((c&&c.to)||'').slice(0,4),Y=/^\d{4}$/;
+ if(Y.test(fy)&&Y.test(ty)&&fy!=ty)return'عقد سنة '+fy+' → '+ty;
+ if(Y.test(fy))return'عقد سنة '+fy;
+ if(Y.test(ty))return'عقد سنة '+ty;
+ return'سنة العقد مش متحددة'}
+function conStLabel(st){return {active:'ساري',soon:'لسه مبدأش',ended:'منتهي',off:'موقوف'}[st]||'موقوف'}
+function repConRows(){
+ if(!A.repSup)return[];
+ var L=dcBySup(A.repSup).slice();
+ L.sort(function(a,b){return String(b.from||'').localeCompare(String(a.from||''))});
+ return L.map(function(c){
+  var ls=dcLines(c),st=dcStatus(c,A.m),md=dcMonthDoc(c.sup),due=0;
+  var lines=ls.map(function(x){var q=md?dcSumStatus(c,x,md):null;if(q&&q.f=='due')due+=q.amt;return{x:x,q:q}});
+  return{c:c,ls:ls,st:st,md:md,due:due,lines:lines}})}
+function repConMeta(c){
+ var sup=spSup(c.sup);
+ return'<div class="dcmeta">'+
+  '<div><span class="mut">المورد</span><b>'+esc(sup.name||'—')+'</b></div>'+
+  '<div><span class="mut">الكود</span><b dir="ltr">'+esc(sup.code||'—')+'</b></div>'+
+  '<div><span class="mut">سنة العقد</span><b>'+esc(conYearLabel(c))+'</b></div>'+
+  '<div><span class="mut">الفترة</span><b dir="ltr">'+esc((c.from||'—')+' → '+(c.to||'—'))+'</b></div>'+
+  '<div><span class="mut">الحالة</span><span>'+dcStatusTag(dcStatus(c,A.m))+'</span></div>'+
+  '<div><span class="mut">عدد البنود</span><b>'+dcLines(c).length+'</b></div>'+
+  (c.src?'<div><span class="mut">المرجع</span><b>'+esc(c.src)+'</b></div>':'')+
+  '</div>'}
+function repConSearchCard(){
+ var nm=repName();
+ return'<div class="card"><div class="hd">اختار المورد</div>'+
+  '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">'+
+   '<div style="position:relative;min-width:280px">'+
+    '<label class="mut" style="display:block;font-size:12px">المورد</label>'+
+    '<input id="rep_q" class="spi" style="width:100%" autocomplete="off" placeholder="اكتب اسم المورد أو الكود واختار" value="'+esc(A.repQ||'')+'" oninput="repQ(this.value)">'+
+    repSug()+'</div>'+
+   (A.repSup?'<span class="tag t-ok" style="margin-bottom:8px">'+esc(nm||'')+'</span><button class="sm" style="margin-bottom:8px" onclick="repClear()">تغيير</button>':'')+
+   '<button class="pri" onclick="printConRep()">طباعة</button>'+
+   '<button class="sm" onclick="exportConRep()">Excel</button>'+
+  '</div>'+
+  '<div class="hint" style="margin-top:8px">بيعرض عقد المورد كامل: سنة العقد، الفترة، الحالة، وكل بند بنسبته وأساسه ودورته.</div></div>'}
+function repConView(){
+ var R=repConRows(),nm=repName();
+ var cards=R.map(function(r){
+  var c=r.c;
+  var rows=r.lines.map(function(o,i){
+   var x=o.x,q=o.q;
+   return'<tr><td class="c">'+(i+1)+'</td>'+
+    '<td>'+esc(dcLineName(x,c))+(x.clause?'<div class="hint">'+esc(x.clause)+'</div>':'')+'</td>'+
+    '<td>'+esc(dcKindLabel(x.kind))+'</td>'+
+    '<td class="n b" dir="ltr">'+esc(dcValText(x))+'</td>'+
+    '<td>'+esc(dcBaseLabel(x))+'</td>'+
+    '<td>'+esc(dcCycleText(x))+'</td>'+
+    '<td class="c" dir="ltr" style="white-space:nowrap">'+esc((x.from||c.from||'—')+' → '+(x.to||c.to||'—'))+'</td>'+
+    '<td class="n">'+(q?(q.f=='due'?f2(q.amt):'—'):'—')+(q&&q.f!='due'?'<div class="hint">'+esc(q.t)+'</div>':'')+'</td></tr>'}).join('');
+  return'<div class="card"><div class="hd" style="flex-wrap:wrap;row-gap:6px">'+esc(c.name||'عقد خصم')+
+    ' <span class="tag t-ok">'+esc(conYearLabel(c))+'</span> '+dcStatusTag(r.st)+
+    (r.md?'<span class="mut" style="font-size:12px">مستحق الشهر: <b>'+f2(r.due)+'</b></span>':'')+
+    '<span style="margin-inline-start:auto"></span>'+
+    '<button class="sm" onclick="A.dcsheet=\''+esc(c.id)+'\';A.dcrpt=false;A.nav=\'dc\';render()">عرض العقد</button>'+
+    '<button class="sm" onclick="printDcSheet(\''+esc(c.id)+'\')">طباعة العقد</button></div>'+
+   repConMeta(c)+
+   (c.clause?'<div class="hint" style="margin-top:8px;white-space:pre-wrap">'+esc(c.clause)+'</div>':'')+
+   '<div class="sc" style="margin-top:8px"><table class="spt sptw"><thead><tr><th class="c">م</th><th>البند</th><th>النوع</th><th class="n">الخصم</th><th>الأساس</th><th>الدورة</th><th class="c">من → إلى</th><th class="n">الشهر ده</th></tr></thead><tbody>'+
+    (rows||'<tr><td colspan="8" class="mut">مفيش بنود في العقد.</td></tr>')+'</tbody></table></div></div>'}).join('');
+ var body;
+ if(!A.repSup)body='<div class="card"><div class="empty">اختار مورد الأول عشان يظهر عقده.</div></div>';
+ else if(!R.length)body='<div class="card"><div class="empty">مفيش عقد مسجل للمورد «'+esc(nm||'')+'».</div></div>';
+ else body=(R.length>1?'<div class="card"><div class="hd">'+esc(nm||'')+' — '+R.length+' عقد</div><div class="hint">العقود مرتبة من الأحدث. كل عقد بسنة العقد بتاعته.</div></div>':'')+cards;
+ return'<div class="shell" style="display:block"><main class="main">'+
+  '<div class="bar"><div class="ttl">تقارير</div><div class="acts">'+repTypeSwitch()+'<span class="mut">عقد المورد</span></div></div>'+
+  repConSearchCard()+body+
+  '</main></div>'}
+function repConHTML(){
+ var R=repConRows(),nm=repName();
+ if(!R.length)return'';
+ return R.map(function(r){
+  var c=r.c,sup=spSup(c.sup);
+  var rows=r.lines.map(function(o,i){
+   var x=o.x,q=o.q;
+   return'<tr><td class="c">'+(i+1)+'</td><td>'+esc(dcLineName(x,c))+(x.clause?'<div style="font-size:9px">'+esc(x.clause)+'</div>':'')+'</td>'+
+    '<td>'+esc(dcKindLabel(x.kind))+'</td><td class="n">'+esc(dcValText(x))+'</td><td>'+esc(dcBaseLabel(x))+'</td>'+
+    '<td>'+esc(dcCycleText(x))+'</td><td class="c" dir="ltr">'+esc((x.from||c.from||'—')+' → '+(x.to||c.to||'—'))+'</td>'+
+    '<td class="n">'+(q?(q.f=='due'?f2(q.amt):'—'):'—')+'</td></tr>'}).join('');
+  return'<div class="st it pgbrk">'+wmHTML()+
+   sheetHead('تقرير عقد مورد','<div>المورد: <b>'+esc(sup.name||'')+'</b></div>'+
+    '<div>الكود: <span dir="ltr">'+esc(sup.code||'—')+'</span></div>'+
+    '<div>تاريخ الطباعة: <span dir="ltr">'+ymd(new Date())+'</span></div>')+
+   '<table class="stinfo"><tr><td class="lb">اسم العقد</td><td>'+esc(c.name||'')+'</td><td class="lb">سنة العقد</td><td><b>'+esc(conYearLabel(c))+'</b></td></tr>'+
+    '<tr><td class="lb">الفترة</td><td dir="ltr">'+esc((c.from||'')+' → '+(c.to||''))+'</td><td class="lb">الحالة</td><td>'+esc(conStLabel(r.st))+'</td></tr>'+
+    '<tr><td class="lb">عدد البنود</td><td>'+r.ls.length+'</td><td class="lb">المرجع</td><td>'+esc(c.src||'—')+'</td></tr></table>'+
+   (c.clause?'<div class="mut" style="margin:6px 0;white-space:pre-wrap">'+esc(c.clause)+'</div>':'')+
+   '<table class="sttbl"><thead><tr><th class="c">م</th><th>البند</th><th>النوع</th><th>الخصم</th><th>الأساس</th><th>الدورة</th><th class="c">من → إلى</th><th>الشهر ده</th></tr></thead><tbody>'+
+    (rows||'<tr><td colspan="8">مفيش بنود</td></tr>')+'</tbody></table>'+
+   '<div class="stnote">مستحق الشهر: '+(r.md?f2(r.due):'—')+' · التقرير بيوضح سنة العقد وكل بند بنسبته وأساسه ودورته.</div>'+
+   '</div>'}).join('')}
+function printConRep(){
+ if(!A.repSup){toast('اختار مورد الأول');return}
+ var R=repConRows();
+ if(!R.length){toast('مفيش عقد للمورد ده');return}
+ doPrintSheet(repConHTML());
+ aud('طباعة تقرير عقد مورد',A.repSup,repName(),R.length+' عقد')}
+function xlConRep(){
+ var R=repConRows(),nm=repName();
+ var out=[['تقرير عقد مورد'],['الشركة',coName()],['المورد',nm],['تاريخ التصدير',xlDateTag()],[]];
+ R.forEach(function(r){
+  var c=r.c;
+  out.push(['اسم العقد',c.name||'','سنة العقد',conYearLabel(c)]);
+  out.push(['الفترة',(c.from||'')+' إلى '+(c.to||''),'الحالة',conStLabel(r.st)]);
+  if(c.src)out.push(['المرجع',c.src]);
+  if(c.clause)out.push(['شرط العقد',c.clause]);
+  out.push(['م','البند','النوع','الخصم','الأساس','الدورة','من','إلى','الشهر ده']);
+  r.lines.forEach(function(o,i){var x=o.x,q=o.q;
+   out.push([i+1,dcLineName(x,c),dcKindLabel(x.kind),dcValText(x),dcBaseLabel(x),dcCycleText(x),x.from||'',x.to||'',(q&&q.f=='due')?xlNum(q.amt):''])});
+  out.push([])});
+ return out}
+function exportConRep(){
+ if(!A.repSup){toast('اختار مورد الأول');return}
+ var R=repConRows();
+ if(!R.length){toast('مفيش عقد للمورد ده');return}
+ xlDownload(fnL('تقرير-عقد-','supplier-contract-')+(repName()||'').replace(/[\\/:*?"<>|]/g,'')+'-'+xlDateTag()+'.xlsx',xlConRep(),'تقرير عقد مورد');
+ aud('تصدير Excel تقرير عقد مورد',A.repSup,repName(),R.length+' عقد')}
+
+/* ===== المستخدمون: إضافة مستخدم من جوه البرنامج، قائمة المستخدمين، إعادة تعيين كلمة السر =====
+   ملاحظة مهمة: إنشاء الحساب بيتم على «نسخة Firebase تانية» (app منفصل) عشان
+   ما يطردش صاحب الحساب الأصلي من البرنامج. مفيش أي باسورد بيتخزن هنا. */
+function usersDbReady(){return (typeof dbReady==='function')?dbReady():!!(typeof FS!=='undefined'&&FS&&DB&&typeof FS.setDoc==='function')}
+function usersList(){return (A.users||[]).slice().sort(function(a,b){
+ return String(a.name||'').localeCompare(String(b.name||''),'ar')})}
+function userFind(uid){return (A.users||[]).filter(function(x){return x.id==uid})[0]||null}
+function userEmailOk(e){return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e||''))}
+function authErrAr(code){
+ return{
+  'auth/email-already-in-use':'الإيميل ده متسجل قبل كده',
+  'auth/invalid-email':'الإيميل مش صحيح',
+  'auth/weak-password':'كلمة السر ضعيفة — 6 حروف على الأقل',
+  'auth/operation-not-allowed':'تسجيل الدخول بالإيميل مش مفعّل في Firebase',
+  'auth/network-request-failed':'النت مش شغال — جرّب تاني',
+  'auth/too-many-requests':'محاولات كتير — استنى شوية',
+  'auth/user-not-found':'مفيش مستخدم بالإيميل ده',
+  'auth/unauthorized-continue-uri':'الرابط مش مسموح في إعدادات Firebase'
+ }[code]||('تعذّر إتمام العملية'+ (code?(' ('+code+')'):''))}
+/* قائمة المستخدمين بتتخزن في مستند واحد جوه acfg (مجموعة مسموحة في القواعد المنشورة) */
+function usersSave(){
+ if(!usersDbReady())return Promise.reject({code:'no-db'});
+ var doc={list:(A.users||[]).map(function(u){return{id:u.id,name:u.name||'',email:u.email||'',
+  at:u.at||0,lastAt:u.lastAt||0,by:u.by||'',byName:u.byName||''}}),
+  updatedAt:Date.now(),by:A.uid||''};
+ return W('acfg/users',doc)}
+/* تسجيل المستخدم اللي داخل حاليًا في القائمة — عشان يبان واسمه يظهر في السجل */
+function userTouchMe(){
+ if(!A.uid||!usersDbReady())return;
+ var cur=userFind(A.uid),nm=(cur&&cur.name)||A.name||String(A.email||'').split('@')[0]||'مستخدم';
+ if(cur&&cur.name)A.name=cur.name;
+ var rec={name:nm,email:String(A.email||(cur&&cur.email)||''),at:(cur&&cur.at)||Date.now(),
+  lastAt:Date.now(),by:(cur&&cur.by)||A.uid,byName:(cur&&cur.byName)||A.name||''};
+ var changed=!cur||cur.name!=rec.name||cur.email!=rec.email;
+ if(changed){
+  if(cur){for(var k in rec)cur[k]=rec[k]}else{A.users=A.users||[];A.users.push(Object.assign({id:A.uid},rec))}
+  try{usersSave().then(null,function(){})}catch(e){}
+ }
+}
+async function usersLoad(){
+ A.users=[];
+ if(!usersDbReady())return;
+ try{
+  var us=await FS.getDoc(FS.doc(DB,'acfg/users'));
+  if(us&&us.exists()){var dd=us.data()||{};(dd.list||[]).forEach(function(x){if(x&&x.id)A.users.push(x)})}
+ }catch(e){}
+ try{userTouchMe()}catch(e){}
+}
+/* ---------- إضافة مستخدم ---------- */
+function usrSet(f,v){A.usrForm=A.usrForm||{};A.usrForm[f]=v}
+async function userCreate(){
+ var f=A.usrForm||{};
+ var name=String(f.name||'').trim(),email=String(f.email||'').trim().toLowerCase(),pw=String(f.pw||'');
+ if(!userEmailOk(email)){toast('اكتب إيميل صحيح');return}
+ if(pw.length<6){toast('كلمة السر 6 حروف على الأقل');return}
+ if(!FB||!FB.cfg||!FB.initApp||!FB.A||typeof FB.A.createUserWithEmailAndPassword!=='function'){
+  toast('الاتصال مش جاهز — حدّث الصفحة وجرّب تاني');return}
+ A.usrBusy=1;A.usrErr='';render();
+ var app2=null,cred=null;
+ try{
+  app2=FB.initApp(FB.cfg,'bzusers'+Date.now());          /* نسخة منفصلة: ما بتأثرش على دخولك */
+  var auth2=FB.A.getAuth(app2);
+  cred=await FB.A.createUserWithEmailAndPassword(auth2,email,pw);
+  try{await FB.A.updateProfile(cred.user,{displayName:name||email.split('@')[0]})}catch(e){}
+  try{await FB.A.signOut(auth2)}catch(e){}
+ }catch(e){
+  A.usrBusy=0;A.usrErr=authErrAr((e&&e.code)||'');
+  toast(A.usrErr);render();return;
+ }finally{
+  try{if(app2&&FB.deleteApp)FB.deleteApp(app2)}catch(e){}
+ }
+ var rec={name:name||email.split('@')[0],email:email,at:Date.now(),lastAt:0,by:A.uid,byName:A.name||''};
+ A.users=A.users||[];
+ var ex=userFind(cred.user.uid);
+ if(ex){for(var k in rec)ex[k]=rec[k]}else{A.users.push(Object.assign({id:cred.user.uid},rec))}
+ try{await usersSave()}catch(e){
+  A.usrBusy=0;A.usrErr='المستخدم اتعمل ويدخل عادي، بس ما اتسجلش في القائمة — جرّب «إضافة» تاني بعد شوية';render();return}
+ A.usrBusy=0;A.usrForm={name:'',email:'',pw:''};
+ try{aud('إضافة مستخدم',cred.user.uid,rec.name,rec.email)}catch(e){}
+ toast('اتضاف المستخدم '+rec.name+' — يدخل بالإيميل وكلمة السر');
+ render()}
+function userReset(uid){
+ var u=userFind(uid);if(!u||!u.email){toast('مفيش إيميل للمستخدم ده');return}
+ if(!confirm('هيبعت رابط إعادة تعيين كلمة السر على '+u.email+' — نكمل؟'))return;
+ try{
+  FB.A.sendPasswordResetEmail(AUTH,u.email).then(function(){
+   toast('بعتناله رابط إعادة تعيين على '+u.email);
+   try{aud('إعادة تعيين كلمة سر',uid,u.name||'',u.email)}catch(e){}
+  },function(e){toast(authErrAr((e&&e.code)||''))})
+ }catch(e){toast('تعذّر إرسال الرابط — جرّب تاني')}}
+function userDate(u){
+ var t=Math.max(u.lastAt||0,u.at||0);
+ if(!(t>946684800000))return'—';
+ try{return ymd(new Date(t))}catch(e){return'—'}}
+/* ---------- الشاشة ---------- */
+function usersView(){
+ var f=A.usrForm||{};
+ var L=usersList();
+ var rows=L.map(function(u){
+  var me=(u.id==A.uid);
+  return'<tr><td>'+esc(u.name||'')+(me?' <span class="tag t-ok">إنت</span>':'')+'</td>'+
+   '<td dir="ltr">'+esc(u.email||'')+'</td>'+
+   '<td class="c mut" dir="ltr" style="white-space:nowrap">'+userDate(u)+'</td>'+
+   '<td class="c">'+(u.byName?esc(u.byName):'—')+'</td>'+
+   '<td class="c"><button class="sm" onclick="userReset(\''+esc(u.id)+'\')">إعادة تعيين كلمة السر</button></td></tr>'}).join('');
+ return'<div class="shell" style="display:block"><main class="main">'+
+  '<div class="bar"><div class="ttl">المستخدمون</div><div class="acts"><span class="mut">'+L.length+' مستخدم · كلهم بصلاحيات كاملة</span></div></div>'+
+  '<div class="card"><div class="hd">إضافة مستخدم</div>'+
+   '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">'+
+    '<div><label class="mut" style="display:block;font-size:12px">الاسم</label>'+
+     '<input class="spi" style="width:190px" autocomplete="off" placeholder="مثال: أحمد المحاسب" value="'+esc(f.name||'')+'" oninput="usrSet(\'name\',this.value)"></div>'+
+    '<div><label class="mut" style="display:block;font-size:12px">الإيميل</label>'+
+     '<input class="spi" style="width:230px" dir="ltr" autocomplete="off" placeholder="name@example.com" value="'+esc(f.email||'')+'" oninput="usrSet(\'email\',this.value)"></div>'+
+    '<div><label class="mut" style="display:block;font-size:12px">كلمة السر</label>'+
+     '<input class="spi" style="width:180px" dir="ltr" type="text" autocomplete="new-password" placeholder="6 حروف على الأقل" value="'+esc(f.pw||'')+'" oninput="usrSet(\'pw\',this.value)"></div>'+
+    '<button class="pri" '+(A.usrBusy?'disabled':'')+' onclick="userCreate()">'+(A.usrBusy?'بيضيف…':'إضافة المستخدم')+'</button>'+
+   '</div>'+
+   (A.usrErr?'<div class="err show" style="margin-top:8px">'+esc(A.usrErr)+'</div>':'')+
+   '<div class="hint" style="margin-top:8px">المستخدم بيدخل من نفس شاشة الدخول بنفس الإيميل وكلمة السر دي، وبصلاحيات كاملة زي حسابك. تقدر تكتب كلمة سر مؤقتة وتديله هو يغيّرها من «نسيت كلمة السر» في شاشة الدخول. الباسورد مش بيتخزن في البرنامج ولا في قاعدة البيانات — Firebase هو اللي بيحفظه مشفّر.</div></div>'+
+  '<div class="card"><div class="hd">المستخدمون ('+L.length+')</div><div class="sc"><table class="spt sptw"><thead><tr>'+
+   '<th>الاسم</th><th>الإيميل</th><th>آخر دخول</th><th>اتضاف بواسطة</th><th></th></tr></thead><tbody>'+
+   (rows||'<tr><td colspan="5" class="mut">مفيش مستخدمين مسجلين لسه — أي حد يدخل البرنامج بيتسجل هنا أوتوماتيك.</td></tr>')+
+   '</tbody></table></div>'+
+   '<div class="hint" style="margin-top:8px">أي مستخدم جديد بيدخل البرنامج أول مرة بيتضاف للقائمة لوحده باسمه وإيميله. الحذف أو تعطيل حساب بيتم من Firebase Console (Console ← Authentication).</div></div>'+
+  '</main></div>'}
 
 /* ===== بشاير هايبر ماركت — إدخال الموردين والعقود الحقيقية المستخرجة من صور العقود ===== */
 /* البيانات دي متسجلة زي ما هي في العقود اللي ربيع بعتها (صور 2026) — مفيش تخمين:
@@ -9077,14 +9454,14 @@ async function boot(){
  catch(e){BOOT_ERR='ملفات Firebase مش بتحمّل. اتأكد من الاتصال بالإنترنت وجرّب تحديث الصفحة.';render();return}
  try{
   FB.app=m[0].initializeApp(cfg);
-  FB.A=m[1];FB.F=m[2];
+  FB.A=m[1];FB.F=m[2];FB.cfg=cfg;FB.initApp=m[0].initializeApp;FB.deleteApp=m[0].deleteApp;
   AUTH=m[1].getAuth(FB.app);
   DB=m[2].getFirestore(FB.app);
   FS=m[2];
  }catch(e){BOOT_ERR='إعدادات Firebase مرفوضة. راجع firebase-config.js.';render();return}
  m[1].onAuthStateChanged(AUTH,function(u){
   if(!u){A.uid='';A.name='';A.doc=null;A.sups=[];A.all={};A.loaded=false;A.err='';render();return}
-  A.uid=u.uid;
+  A.uid=u.uid;A.email=u.email||'';
   A.name=u.displayName||String(u.email||'').split('@')[0]||'مستخدم';
   render();
   loadData();
