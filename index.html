@@ -2828,7 +2828,7 @@ function logoPick(){
    try{
     var m=Math.max(img.width,img.height)||1,s=Math.min(1,320/m);
     var c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*s));c.height=Math.max(1,Math.round(img.height*s));
-    var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+    var x=ctx2d(c);if(!x)return null;x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
     var d=c.toDataURL('image/jpeg',0.85);
     if(d.length>220000){toast('الصورة كبيرة. جرّب صورة أصغر.');return}
     W('acfg/main',{logo:d},true).then(function(){A.logo=d;render();toast('تم حفظ الشعار')},function(){toast('تعذّر حفظ الشعار')})
@@ -5213,6 +5213,9 @@ function mtSetSup(v){var s=mtState();s.sup=v;s.entryK='';s.saved=null;render()}
 function mtSetMonth(v){var s=mtState();s.month=v;s.entryK='';render()}
 function mtPick(k){mtState().entryK=k;render()}
 function mtSearch(v){mtState().q=v;render()}
+function mtNoImg(){
+ var s=mtState();try{if(s.imgUrl)URL.revokeObjectURL(s.imgUrl)}catch(e){}
+ s.img='';s.imgUrl='';s.imgName='';s.imgErr='';s.noImg=1;bzStep('no-img');render()}
 function mtClearImg(){var s=mtState();try{if(s.imgUrl)URL.revokeObjectURL(s.imgUrl)}catch(e){}s.img='';s.imgUrl='';s.imgName='';s.imgErr='';s.imgShow=0;render()}
 /* الصورة بتتعرض من Blob (object URL) مش من نص base64 — الـ base64 بيتحفظ في فايرستور بس */
 function b64ToUrl(b64){
@@ -5228,7 +5231,9 @@ function imgSrc(){
  s.imgUrl=b64ToUrl(s.img);
  return s.imgUrl||''}
 function imgBlock(s){
- if(!s.img)return'<div class="hint">ارفع صورة الفاتورة (JPG/PNG) أو PDF — بنحوّل أول صفحة لصورة عشان تفضل محفوظة مع المطابقة.</div>';
+ if(!s.img&&s.noImg)return'<div class="hint">المطابقة هتتحفظ <b>من غير صورة</b>. لو حبيت، ارفع صورة الفاتورة في أي وقت بزر «اختار صورة الفاتورة».</div>';
+ if(!s.img)return'<div class="hint">ارفع صورة الفاتورة (JPG/PNG) أو PDF — بنحوّل أول صفحة لصورة عشان تفضل محفوظة مع المطابقة.</div>'+
+  '<div class="row"><button class="sm" onclick="mtNoImg()">المطابقة بدون صورة</button></div>';
  var kb=Math.round((s.img||'').length/1024);
  return'<div class="imgchip"><span class="ic-nm">صورة الفاتورة: '+esc(s.imgName||'بدون اسم')+' — '+kb+' ك.ب</span>'+
   '<div class="ic-btns"><button class="sm pri" onclick="mtOpenImg()">اعرض</button>'+
@@ -5247,7 +5252,7 @@ try{window.addEventListener('pagehide',function(){IMG_URLS.forEach(function(u){t
 function mtDiag(){
  var t0=Date.now();bzStep('diag-start');
  try{
-  var c=document.createElement('canvas');c.width=4000;c.height=3000;var x=c.getContext('2d');
+  var c=document.createElement('canvas');c.width=4000;c.height=3000;var x=ctx2d(c);
   for(var i=0;i<3000;i+=60){x.fillStyle='hsl('+(i%360)+',55%,55%)';x.fillRect(0,i,4000,60)}
   c.toBlob(function(bl){
    if(!bl){bzStep('diag-noblob');errStrip('تشخيص: المتصفح مش قادر يعمل صورة');return}
@@ -5266,7 +5271,7 @@ function mtLoad(){
  var file=f.files[0],s=mtState();
  bzStep('file',(file.name||'?')+' '+Math.round((file.size||0)/1024)+'KB '+(file.type||'?'));
  try{if(s.imgUrl)URL.revokeObjectURL(s.imgUrl)}catch(_){}
- s.imgUrl='';s.err='';s.imgBusy=1;render();
+ s.imgUrl='';s.noImg=0;s.err='';s.imgBusy=1;render();
  var ext=(file.name.split('.').pop()||'').toLowerCase();
  if(ext=='pdf'){mtPdfToImg(file,function(err,url){
    s.imgBusy=0;
@@ -5275,64 +5280,70 @@ function mtLoad(){
  /* من غير readAsDataURL للصورة الكاملة: createImageBitmap أو object URL */
  mtMakeImg(file,function(err,url){
   s.imgBusy=0;
-  if(err){bzStep('img-fail',(err&&err.message)||err);s.imgErr=mtImgMsg(err);s.err='';render();return}
+  if(err){bzStep('img-fail',(err&&err.message)||err);
+   try{if(s.imgUrl)URL.revokeObjectURL(s.imgUrl)}catch(_){}
+   s.img='';s.imgUrl='';s.imgName='';s.imgErr=mtImgMsg(err);s.noImg=1;s.err='';render();return}
   s.imgErr='';s.img=url;s.imgUrl='';s.imgName=file.name;s.imgShow=1;
   bzStep('img-done',Math.round((url||'').length/1024)+'KB');render();
   bzStep('after-toast');toast('اتجهزت صورة الفاتورة');
   setTimeout(function(){bzStep('alive-2s')},2000)})}
 function mtImgMsg(e){
- var k=String((e&&e.message)||e||'');
- if(k=='timeout')return'الصورة كبيرة — جرّب تصوّرها من الكاميرا جوه التطبيق';
- if(k=='decode')return'الآيفون بيصوّر HEIC — صوّرها من الكاميرا هنا أو حوّلها JPG';
- if(k=='huge')return'الصورة كبيرة جدًا (أكبر من 30 ميجابكسل) — صوّرها من الكاميرا جوه التطبيق';
- if(k=='big')return'الملف كبير جدًا (أكبر من 40 ميجا) — صوّرها من الكاميرا جوه التطبيق';
- return'تعذّر تجهيز الصورة — جرّب صورة تانية'}
+ var k=String((e&&e.message)||e||''),tail=' — المطابقة شغالة عادي من غير صورة';
+ if(k=='timeout')return'الصورة أخدت وقت طويل في التجهيز'+tail;
+ if(k=='decode')return'المتصفح مش قادر يقرا الصورة دي (الآيفون بيصوّر HEIC) — حوّلها JPG أو صوّرها من الكاميرا هنا'+tail;
+ if(k=='huge')return'الصورة كبيرة جدًا (أكبر من 40 ميجابكسل)'+tail;
+ if(k=='big')return'الملف كبير جدًا (أكبر من 40 ميجا)'+tail;
+ return'تعذّر تجهيز الصورة'+tail}
 /* تصغير الصورة: أقصى بعد 1000px، JPEG 0.7، وأقصى 250 كيلوبايت */
+/* كل الرسم على المعالج (CPU) مش على كرت الشاشة — عشان أجهزة ويندوز القديمة */
+function ctx2d(c){
+ try{return c.getContext('2d',{willReadFrequently:true,alpha:false})}catch(e){}
+ try{return c.getContext('2d')}catch(e){return null}}
 function mtMakeImg(file,cb){
  var done=0,to=null;
  function fin(err,url){if(done)return;done=1;if(to)clearTimeout(to);cb(err||null,url||null)}
- to=setTimeout(function(){fin(new Error('timeout'))},20000);
+ to=setTimeout(function(){fin(new Error('timeout'))},25000);
  try{
   if(!file){fin(new Error('decode'));return}
   if(file.size>40*1024*1024){fin(new Error('big'));return}
   var nm=String(file.name||'').toLowerCase();
   var heic=/\.(heic|heif)$/.test(nm)||/heic|heif/.test(String(file.type||''));
-  bzStep('decode-start',heic?'heic':'bitmap');
-  if(window.createImageBitmap&&!heic){
-   window.createImageBitmap(file,{resizeWidth:1000,resizeQuality:'high'}).then(function(bmp){
-    try{
-     var sc=Math.min(1,1000/Math.max(bmp.width,bmp.height));
-     var w=Math.max(1,Math.round(bmp.width*sc)),h=Math.max(1,Math.round(bmp.height*sc));
-     var c=document.createElement('canvas');c.width=w;c.height=h;
-     var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(bmp,0,0,w,h);
-     try{bmp.close&&bmp.close()}catch(_){}
-     var u=mtJpeg(c);try{c.width=0;c.height=0}catch(_){}
-     bzStep('resized',w+'x'+h+' '+Math.round(u.length/1024)+'KB');
-     fin(null,u)
-    }catch(e){fin(e)}}).catch(function(){urlPath()});
-   return}
-  urlPath();
+  if(heic){fin(new Error('decode'));return}
+  bzStep('decode-start','img');
+  imgPath();
  }catch(e){fin(e)}
- function urlPath(){
+ /* فك الصورة من <img> + object URL ورسم مباشر بمقاس 1000px من الأصل — من غير createImageBitmap */
+ function imgPath(){
   var u=null;
   try{u=URL.createObjectURL(file)}catch(e){fin(e);return}
   var img=new Image();
+  function bail(err){
+   try{URL.revokeObjectURL(u)}catch(_){}
+   try{img.src=''}catch(_){}
+   fin(err)}
   img.onload=function(){
    try{
-    if((img.naturalWidth||0)*(img.naturalHeight||0)>30e6){try{URL.revokeObjectURL(u)}catch(_){};fin(new Error('huge'));return}
-    var w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
-    var sc=Math.min(1,1000/Math.max(w,h));
-    var c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*sc));c.height=Math.max(1,Math.round(h*sc));
-    var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
-    var cw=c.width,ch=c.height;
-    var url=mtJpeg(c);try{c.width=0;c.height=0}catch(_){}
+    var w0=img.naturalWidth||img.width,h0=img.naturalHeight||img.height;
+    if(!w0||!h0){bail(new Error('decode'));return}
+    if(w0*h0>40e6){bail(new Error('huge'));return}
+    var sc=Math.min(1,1000/Math.max(w0,h0));
+    var c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(w0*sc));c.height=Math.max(1,Math.round(h0*sc));
+    var x=ctx2d(c);
+    if(!x){bail(new Error('decode'));return}
+    x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+    x.drawImage(img,0,0,w0,h0,0,0,c.width,c.height);
+    var url=mtJpeg(c),cw=c.width,ch=c.height;
+    try{c.width=0;c.height=0}catch(_){}
     try{URL.revokeObjectURL(u)}catch(_){}
-    bzStep('resized',cw+'x'+ch+' '+Math.round(url.length/1024)+'KB');
+    try{img.src=''}catch(_){}
+    bzStep('resized',cw+'x'+ch+' '+Math.round((url||'').length/1024)+'KB');
     fin(null,url)
-   }catch(e){try{URL.revokeObjectURL(u)}catch(_){};fin(e)}
+   }catch(e){bail(e)}
   };
-  img.onerror=function(){try{URL.revokeObjectURL(u)}catch(_){};fin(new Error('decode'))};
-  try{img.src=u}catch(e){try{URL.revokeObjectURL(u)}catch(_){};fin(e)}}}
+  img.onerror=function(){bail(new Error('decode'))};
+  try{img.src=u}catch(e){bail(e)}}
+}
 function mtJpeg(c){
  var q=0.7,url=c.toDataURL('image/jpeg',q),guard=0;
  while(url.length>250*1024&&guard++<8){
@@ -5340,7 +5351,7 @@ function mtJpeg(c){
   if(q<0.4){
    var w=Math.max(1,Math.round(c.width*0.8)),h=Math.max(1,Math.round(c.height*0.8));
    var c2=document.createElement('canvas');c2.width=w;c2.height=h;
-   var x2=c2.getContext('2d');x2.fillStyle='#fff';x2.fillRect(0,0,w,h);x2.drawImage(c,0,0,w,h);
+   var x2=ctx2d(c2);x2.fillStyle='#fff';x2.fillRect(0,0,w,h);x2.drawImage(c,0,0,w,h);
    c=c2;q=0.6}
   url=c.toDataURL('image/jpeg',q)}
  return url}
@@ -5399,11 +5410,13 @@ function mtSave(){
   at:Date.now(),by:A.uid,byName:A.name||''};
  var id='mt'+Date.now().toString(36);
  rec.id=id;
+ bzStep('save-start',Math.round((rec.img||'').length/1024)+'KB img');
  W('mtc/'+id,rec).then(function(){
+  bzStep('save-ok');
   A.mtc.push(rec);
   aud('مطابقة فاتورة مورد',s.sup,e.num||'',(rec.supName+' — فرق '+f2(rec.totalDiff)));
   s.saved=rec;s.img='';s.imgName='';s.note='';s.supT=0;s.supX=0;s.supD=0;s.supN=0;
-  render();toast('اتحفظت المطابقة')},function(er){s.err='تعذّر الحفظ'+((er&&er.code)?' ('+er.code+')':'');render()})}
+  render();toast('اتحفظت المطابقة')},function(er){bzStep('save-fail',(er&&(er.code||er.message))||'');s.err='تعذّر الحفظ'+((er&&er.code)?' ('+er.code+')':'');render()})}
 function mtOpen(id){
  var m=(A.mtc||[]).filter(function(x){return x.id==id})[0];if(!m)return;
  var s=mtBlank();s.sup=m.sup;s.month=m.month;s.entryK=m.entryK;s.docNum=m.docNum||'';s.supT=m.sup.t;s.supX=m.sup.x;s.supD=m.sup.d;s.supN=m.sup.n;
