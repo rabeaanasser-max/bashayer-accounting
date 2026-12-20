@@ -5,13 +5,13 @@
      فيظهر زرار صغير «في نسخة جديدة» — يفتحها في ثانية.
    - ملفات البرنامج الباقية: من الجهاز على طول وبتتحدث في الخلفية
    - لو أول مرة (مفيش نسخة محفوظة): بنجيب من النت */
-const V = 'vf4dc2cf46e';
+const V = 'vce1af3d7de';
 /* كاش مستقل لملفات فايربيز والخطوط: نسخها ثابتة ومش بتتغير، وبنحتفظ بيها حتى بعد تحديث البرنامج */
 const EXT = 'bashayer-ext-v1';
 /* قارئ النصوص (OCR): ملفات ثابتة، بنحتفظ بيها على الجهاز عشان ما تنزّلش كل مرة */
 const OCR = 'bashayer-ocr-v1';
 const OCR_RE = /^https:\/\/(cdn\.jsdelivr\.net\/npm\/(tesseract|tesseract\.js|tesseract\.js-core)|tessdata\.projectnaptha\.com\/|unpkg\.com\/(tesseract|@tesseract))/;
-const EXT_RE = /^https:\/\/(www\.gstatic\.com\/firebasejs\/|fonts\.googleapis\.com\/|fonts\.gstatic\.com\/)/;
+const EXT_RE = /^https:\/\/(www\.gstatic\.com\/firebasejs\/)/;
 const SHELL = ['./index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './firebase-config.js'];
 
 self.addEventListener('install', function (e) {
