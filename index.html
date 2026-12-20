@@ -7466,7 +7466,8 @@ function ppView(){
   '</aside><main class="main">'+
   '<div class="bar"><div class="ttl">'+esc(ppAccName(tab))+'</div><div class="acts">'+tabs+
    '<button class="sm pri" onclick="ppPrint()">PDF / طباعة</button>'+
-   '<button class="sm" onclick="ppExcel()">Excel</button></div></div>'+
+   '<button class="sm" onclick="ppExcel()">Excel</button>'+
+   '<button class="sm" onclick="xlFull()">Excel كامل (كل الشيتات)</button></div></div>'+
   '<div class="card" style="padding:8px 10px"><div class="row" style="flex-wrap:wrap;gap:6px">'+
    '<input class="spi" id="pp_q" autocomplete="off" placeholder="ابحث برقم الشيك أو القيمة (150,000)" value="'+esc(A.ppQ||'')+'" oninput="ppQSet(this.value)" style="width:100%;max-width:430px">'+
    (ppQ()?'<button class="sm" onclick="ppQSet(\'\')">مسح البحث</button>':'')+
@@ -7637,7 +7638,7 @@ var XLC=(function(){
    '<sheetFormatPr defaultRowHeight="16"/>'+
    '<cols><col min="1" max="14" width="20" customWidth="1"/></cols>'+
    '<sheetData>'+body+'</sheetData></worksheet>'}
- return function(rows,sheetName){
+ var FN=function(rows,sheetName){
   var files=[
    {name:'[Content_Types].xml',data:enc('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
     '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
@@ -7659,8 +7660,165 @@ var XLC=(function(){
     '</Relationships>')},
    {name:'xl/worksheets/sheet1.xml',data:enc(sheetXML(rows))}
   ];
-  return zip(files)}
+  return zip(files)};
+ FN.zip=zip;FN.enc=enc;FN.esc=esc;FN.colName=colName;
+ return FN})();
+/* ===== كتاب Excel كامل: شيتات + معادلات حقيقية (بتتحسب جوه الإكسل) ===== */
+var XLB=(function(){
+ var enc=XLC.enc,esc=XLC.esc,colName=XLC.colName;
+ /* ستايلات: 0 عادي · 1 عناوين جريئة · 2 رقم بفاصلة وكسور · 3 إجمالي جريء برقم */
+ function stylesXML(){
+  return'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+   '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+
+   '<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts>'+
+   '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>'+
+    '<font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'+
+   '<fills count="3"><fill><patternFill patternType="none"/></fill>'+
+    '<fill><patternFill patternType="gray125"/></fill>'+
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/><bgColor indexed="64"/></patternFill></fill></fills>'+
+   '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'+
+   '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'+
+   '<cellXfs count="4">'+
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'+
+    '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'+
+    '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'+
+    '<xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>'+
+   '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'}
+ function cell(v,ref,st){
+  if(v===null||v===undefined||v==='')return'';
+  if(typeof v=='object'){
+   if(v.f!=null)return'<c r="'+ref+'"'+(v.s!=null?' s="'+v.s+'"':'')+'><f>'+esc(String(v.f).replace(/^=/,''))+'</f></c>';
+   if(v.v!=null)v=v.v;else return''}
+  if(typeof v=='number'&&isFinite(v))return'<c r="'+ref+'"'+(st?' s="'+st+'"':'')+'><v>'+v+'</v></c>';
+  return'<c r="'+ref+'" t="inlineStr"'+(st?' s="'+st+'"':'')+'><is><t xml:space="preserve">'+esc(v)+'</t></is></c>'}
+ function sheetXML(sh){
+  var rows=sh.rows||[];
+  var body=rows.map(function(r,ri){
+   var cells=(r||[]).map(function(v,ci){
+    var st=(ri===0)?1:(typeof v=='object'&&v&&v.s!=null?v.s:null);
+    return cell(v,colName(ci)+(ri+1),st)}).join('');
+   return'<row r="'+(ri+1)+'">'+cells+'</row>'}).join('');
+  var cols=(sh.widths||[]).map(function(w,i){return'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>'}).join('');
+  var last=colName(Math.max(0,((rows[0]||[]).length-1)))+Math.max(1,rows.length);
+  return'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+   '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+
+   '<sheetViews><sheetView rightToLeft="1" workbookViewId="0">'+
+    '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'+
+    '<selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>'+
+   '<sheetFormatPr defaultRowHeight="16"/>'+
+   (cols?'<cols>'+cols+'</cols>':'')+
+   '<sheetData>'+body+'</sheetData>'+
+   '<autoFilter ref="A1:'+last+'"/></worksheet>'}
+ return function(sheets){
+  var files=[],ct='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+   '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
+   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+
+   '<Default Extension="xml" ContentType="application/xml"/>'+
+   '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+
+   '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
+  var wb='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+   '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'+
+   '<sheets>';
+  var rels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+   '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
+  sheets.forEach(function(sh,i){
+   var n=i+1;
+   ct+='<Override PartName="/xl/worksheets/sheet'+n+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+   wb+='<sheet name="'+esc(sh.name)+'" sheetId="'+n+'" r:id="rId'+n+'"/>';
+   rels+='<Relationship Id="rId'+n+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+n+'.xml"/>';
+   files.push({name:'xl/worksheets/sheet'+n+'.xml',data:enc(sheetXML(sh))})});
+  ct+='</Types>';wb+='</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>';
+  rels+='<Relationship Id="rId'+(sheets.length+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
+  files.unshift(
+   {name:'[Content_Types].xml',data:enc(ct)},
+   {name:'_rels/.rels',data:enc('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'+
+    '</Relationships>')},
+   {name:'xl/workbook.xml',data:enc(wb)},
+   {name:'xl/_rels/workbook.xml.rels',data:enc(rels)},
+   {name:'xl/styles.xml',data:enc(stylesXML())});
+  return XLC.zip(files)}
 })();
+function xlBookDownload(name,sheets){
+ try{
+  var bytes=XLB(sheets);
+  var blob=new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  var a=document.createElement('a'),url=URL.createObjectURL(blob);
+  a.href=url;a.download=name;document.body.appendChild(a);a.click();
+  setTimeout(function(){URL.revokeObjectURL(url);if(a.parentNode)a.parentNode.removeChild(a)},3000);
+  toast('تم تنزيل '+name);
+ }catch(e){toast('تعذّر تصدير Excel')}}
+
+/* ===== تجهيز شيتات الملف الكامل ===== */
+function xlFullSheets(){
+ var supRows=[['كود المورد','اسم المورد','كلمات الربط','التليفون']];
+ (A.sups||[]).slice().sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')})
+  .forEach(function(sp){supRows.push([sp.id||'',sp.name||'',spKwList(sp).join('، '),sp.phone||''])});
+ /* القيود — أوراق الدفع، والرصيد الجاري بمعادلة */
+ var led=ppLedger('paperpay');
+ var q=[['التاريخ','الاستحقاق','البيان','رقم الشيك','المورد','مدين','دائن','الرصيد','الحالة']];
+ led.forEach(function(x,i){
+  var r=i+2;
+  /* الرصيد الجاري = الدائن - المدين زي البرنامج بالظبط */
+  var bal=(i===0)?{f:'G2-F2',s:2}:{f:'H'+(r-1)+'+G'+r+'-F'+r,s:2};
+  q.push([x.date||'',x.due||'',x.kind||'',x.no||'',x.name||'',
+   {v:(x.dir=='debit'?xlNum(x.amount):0),s:2},{v:(x.dir=='credit'?xlNum(x.amount):0),s:2},bal,
+   x.status=='collected'?'متحصل':'مفتوح'])});
+ var qn=led.length+1;
+ q.push(['','','الإجمالي','','',{f:'SUM(F2:F'+qn+')',s:3},{f:'SUM(G2:G'+qn+')',s:3},
+  {f:'SUM(G2:G'+qn+')-SUM(F2:F'+qn+')',s:3},'']);
+ /* أوراق الدفع (الشيكات) — الحالة والمورد بمعادلات */
+ var chk=[['كود المورد','المورد','رقم الشيك','المبلغ','تاريخ المعاملة','الاستحقاق','تاريخ البنك','مبلغ البنك','الحالة','الفرق','الاسم في الملف']];
+ var st=(A.ckState&&A.ckState.cheques)||{};
+ Object.keys(st).forEach(function(k){
+  var c=st[k];if(!c||c.cancelled)return;
+  chk.push([c.supId||'',
+   {f:'IFERROR(VLOOKUP(A'+(chk.length+1)+",'الموردين'!$A:$B,2,FALSE),\"\")"},
+   c.no||'',{v:xlNum(c.amount),s:2},c.txDate||'',c.due||'',c.bankDate||'',{v:(xlNum(c.bankAmt)||0),s:2},
+   {f:'IF(AND(D'+(chk.length+1)+'>0,H'+(chk.length+1)+'>0),IF(ABS(D'+(chk.length+1)+'-H'+(chk.length+1)+')>0.005,"فرق مبلغ","متحصل"),"مفتوح")'},
+   {f:'IF(AND(D'+(chk.length+1)+'>0,H'+(chk.length+1)+'>0),D'+(chk.length+1)+'-H'+(chk.length+1)+',0)',s:2},
+   c.name||''])});
+ /* الفواتير وأذون الاستلام من كشوف الموردين */
+ var inv=[['كود المورد','المورد','رقم الفاتورة','التاريخ','إجمالي بدون ضريبة','الضريبة','الخصم','الصافي','الشهر']];
+ var grn=[['كود المورد','المورد','رقم الإذن','التاريخ','القيمة','الفاتورة المرتبطة']];
+ Object.keys(A.all||{}).forEach(function(id){
+  var d=A.all[id];if(!d)return;
+  (d.inv||[]).forEach(function(r){
+   var n=inv.length+1;
+   inv.push([d.sup||'',{f:'IFERROR(VLOOKUP(A'+n+",'الموردين'!$A:$B,2,FALSE),\"\")"},
+    r.num||'',r.date||'',{v:xlNum(r.ex),s:2},{v:xlNum(r.tax),s:2},{v:xlNum(r.disc),s:2},
+    {f:'E'+n+'+F'+n+'-G'+n,s:2},d.month||''])});
+  (d.grn||[]).forEach(function(r){
+   var n=grn.length+1;
+   grn.push([d.sup||'',{f:'IFERROR(VLOOKUP(A'+n+",'الموردين'!$A:$B,2,FALSE),\"\")"},
+    r.num||'',r.date||'',{v:xlNum(r.amt),s:2},r.invk||''])})});
+ var invN=inv.length,grnN=grn.length;
+ inv.push(['','','الإجمالي','',{f:'SUM(E2:E'+invN+')',s:3},{f:'SUM(F2:F'+invN+')',s:3},{f:'SUM(G2:G'+invN+')',s:3},{f:'SUM(H2:H'+invN+')',s:3},'']);
+ grn.push(['','','الإجمالي','',{f:'SUM(E2:E'+grnN+')',s:3},'']);
+ /* الفروقات */
+ var df=[['رقم الشيك','المورد','مبلغ أوراق الدفع','مبلغ البنك','الفرق','الحالة']];
+ var seen={};
+ ppRows().forEach(function(x){
+  if(x.acc!='diffs'||!x.chk||seen[x.chk])return;seen[x.chk]=1;
+  var n=df.length+1;
+  df.push([x.no||'',x.name||'',{v:xlNum(x.chkAmt),s:2},{v:xlNum(x.bankAmt),s:2},
+   {f:'C'+n+'-D'+n,s:2},{f:'IF(ABS(E'+n+')<0.005,"مطابق","فرق")',s:0}])});
+ return [
+  {name:'القيود',rows:q,widths:[12,12,20,14,22,14,14,14,10]},
+  {name:'أوراق الدفع',rows:chk,widths:[12,24,14,14,12,12,12,14,10,12,22]},
+  {name:'الموردين',rows:supRows,widths:[12,28,30,16]},
+  {name:'الفواتير',rows:inv,widths:[12,24,14,12,16,12,12,14,10]},
+  {name:'أذون الاستلام',rows:grn,widths:[12,24,14,12,14,18]},
+  {name:'الفروقات',rows:df,widths:[14,24,16,14,12,10]}]}
+function xlFullName(){return 'بشاير-دفتر-كامل-'+xlDateTag()+'.xlsx'}
+function xlFull(){
+ try{
+  var sh=xlFullSheets();
+  xlBookDownload(xlFullName(),sh);
+  try{aud('تصدير Excel كامل','','',sh.map(function(x){return x.name+' '+(x.rows.length-1)}).join(' · '))}catch(e){}
+ }catch(e){toast('تعذّر تجهيز الملف')}}
+
 function xlDownload(name,rows,sheetName){
  try{
   var bytes=XLC(rows,sheetName);
