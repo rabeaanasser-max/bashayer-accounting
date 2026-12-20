@@ -2159,7 +2159,9 @@ function clView(){
   var body2='<div class="card"><div class="row" style="justify-content:space-between"><span class="mut">معاينة المطالبة (A4)</span><span>'+
    '<button class="pri sm" onclick="printClaim()">طباعة</button> <button class="sm" onclick="pdfCl()">PDF</button> <button class="sm" onclick="exportCl()">Excel</button> '+
    '<button class="sm" onclick="openDn()">إشعار خصم</button> '+
+   '<button class="sm pri" onclick="cdAddLine()">+ بند خصم</button> '+
    '<button class="sm" onclick="dcApplyNow()">تطبيق عقود الخصم</button></span></div>'+
+   '<div class="hint" style="margin-top:6px">بند الخصم بيتضاف على المطالبة وعلى عقد المورد مع بعض. تعدّل قيمته وعلامة «عليه ضريبة» من تبويب «كشف الحساب والمطالبة».</div>'+
    '<div style="margin-top:10px">'+claimHTML(clDoc())+'</div></div>';
   body=head+body2}
  return'<div class="shell">'+supAside()+'<main class="main">'+
@@ -2177,6 +2179,7 @@ function dnView(){
   return'<tr><td><input class="spi" style="width:100%" value="'+esc(x.txt)+'" placeholder="البيان — مثال: فلور عن شهر سبتمبر واكتوبر" onchange="dnRowSet('+i+',\'txt\',this.value)"></td>'+
    '<td><input class="spi" style="width:90px;text-align:center" dir="ltr" placeholder="%" value="'+esc(x.pct?pctTxt(x.pct):'')+'" onchange="dnRowSet('+i+',\'pct\',this.value)"></td>'+
    '<td><input class="spi" style="width:130px;text-align:left" dir="ltr" value="'+esc(f2(x.amt))+'" onchange="dnRowSet('+i+',\'amt\',this.value)"></td>'+
+   '<td class="c"><input type="checkbox" '+(x.taxed?'checked':'')+' onchange="dnRowTaxed('+i+')" title="عليه ضريبة قيمة مضافة"></td>'+
    '<td><button class="sm no" onclick="dnRowDel('+i+')">حذف</button></td></tr>'}).join('');
  var head='<div class="card"><div class="hd">بيانات الإشعار</div><div class="row">'+
   '<label class="mut">رقم الإشعار</label><input class="spi" style="width:160px" placeholder="'+esc('DN-'+(d.month||''))+'" value="'+esc(d.dn.no||'')+'" onchange="dnSet(\'no\',this.value);render()">'+
@@ -2187,9 +2190,9 @@ function dnView(){
   '</div><div class="hint">التاريخ بيطلع في المستند بالشكل ده: '+esc(dnDate(d.dn.date||d.to||''))+' — زي النموذج الورقي.</div></div>';
  var items='<div class="card"><div class="row" style="justify-content:space-between"><span class="mut">بنود الإشعار (البيان والمبلغ)</span><span>'+
    '<button class="sm" onclick="dnRowAdd()">+ بند</button> <button class="sm" onclick="dnFromData()">إرجاع بنود الداتا</button></span></div>'+
-  '<table class="spt" style="margin-top:8px"><thead><tr><th>البند</th><th style="width:110px">نسبة الخصم</th><th style="width:140px">القيمة المخصومة</th><th style="width:80px"></th></tr></thead><tbody>'+
-   (rows||'<tr><td colspan="4" class="mut">مفيش بنود — اضغط «+ بند» أو «إرجاع بنود الداتا».</td></tr>')+
-   '<tr><td colspan="2"><b>الإجمالي</b></td><td class="n"><b>'+f2(T)+'</b></td><td></td></tr></tbody></table>'+
+  '<table class="spt" style="margin-top:8px"><thead><tr><th>البند</th><th style="width:110px">نسبة الخصم</th><th style="width:140px">القيمة المخصومة</th><th style="width:100px">عليه ضريبة</th><th style="width:80px"></th></tr></thead><tbody>'+
+   (rows||'<tr><td colspan="5" class="mut">مفيش بنود — اضغط «+ بند» أو «إرجاع بنود الداتا».</td></tr>')+
+   '<tr><td colspan="2"><b>الإجمالي</b></td><td class="n"><b>'+f2(T)+'</b></td><td colspan="2" class="mut">منه خاضع للضريبة: <b>'+f2(X.taxBase)+'</b></td></tr></tbody></table>'+
   '<div class="row" style="margin-top:10px">'+
    '<label class="mut">ضريبة القيمة المضافة على الخصم %</label>'+
    '<input class="spi n" style="width:100px" dir="ltr" type="number" step="0.01" min="0" max="100" value="'+esc(X.vatRate)+'" onchange="dnRateSet(\'vat\',this.value)">'+
@@ -2269,9 +2272,8 @@ function sections(d,t){
   var amtCell=x.dc
    ?'<input class="spi" style="width:105px" value="'+esc(String(spn(x.amt)))+'" onchange="cdLineSet(\''+x.k+'\',\'val\',this.value)" title="القيمة قبل الضريبة على المطالبة — لو كتبتها بإيدك البند يبقى مبلغ ثابت">'
    :spInp('cds',x.k,'amt',x.amt,100);
-  var taxCell=x.dc
-   ?'<td class="c"><input type="checkbox" checked disabled title="الضريبة بتتحسب أوتوماتيك من العقد"></td><td>'+f2(cdTax(x))+'</td>'
-   :'<td class="c"><input type="checkbox" '+(cdTaxed(x)?'checked':'')+' onchange="cdTaxToggle(\''+x.k+'\')" title="عليه ضريبة"></td><td>'+spInp('cds',x.k,'tax',cdTax(x),90)+'</td>';
+  var taxCell='<td class="c"><input type="checkbox" '+(cdTaxed(x)?'checked':'')+' onchange="cdTaxToggle(\''+x.k+'\')" title="علّم السطر لو عليه ضريبة قيمة مضافة"></td>'+
+   (x.dc?'<td>'+f2(cdTax(x))+'</td>':'<td>'+spInp('cds',x.k,'tax',cdTax(x),90)+'</td>');
   var act=x.dc
    ?'<button class="sm" onclick="cdLineOpen(\''+x.k+'\')" title="افتح العقد وعدّل البند">العقد</button> <button class="sm no" onclick="spDel(\'cds\',\''+x.k+'\')" title="استبعاد البند من الشهر ده — البند بيفضل في العقد">استبعاد</button>'
    :spDelBtn('cds',x.k)+' <button class="sm" onclick="cdToContract(\''+x.k+'\')" title="حوّله لبند على عقد المورد">للعقد</button>';
@@ -2282,7 +2284,7 @@ function sections(d,t){
    '<td>'+amtCell+'</td>'+
    taxCell+
    '<td class="n b">'+f2(cdTotal(x))+'</td><td>'+act+'</td></tr>'}).join('');
- var cdsT='<div class="card"><div class="hd">4) الخصومات التعاقدية</div><div class="row">'+retOrdSwitch('retord-cds')+'<span class="hint">'+retOrdLong()+(isEN()?' — the basis shows next to each line.':' — والأساس ظاهر جنب كل بند.')+'</span></div><div class="sc"><table class="spt"><thead><tr><th>بند الخصم</th><th>النسبة %</th><th>الأساس اللي اتحسب عليه</th><th>القيمة قبل الضريبة</th><th>عليه ضريبة</th><th>الضريبة</th><th>الإجمالي</th><th></th></tr></thead><tbody>'+
+ var cdsT='<div class="card"><div class="hd">4) الخصومات التعاقدية</div><div class="row">'+retOrdSwitch('retord-cds')+'<span class="hint">'+retOrdLong()+(isEN()?' — the basis shows next to each line.':' — والأساس ظاهر جنب كل بند.')+'</span></div><div class="sc"><table class="spt"><thead><tr><th>بند الخصم</th><th>النسبة %</th><th>الأساس اللي اتحسب عليه</th><th>القيمة قبل الضريبة</th><th>عليه ضريبة؟</th><th>الضريبة</th><th>الإجمالي</th><th></th></tr></thead><tbody>'+
   (cds||'<tr><td colspan="8" class="mut">مفيش خصومات. اكتب بس البنود اللي في العقد فعلاً.</td></tr>')+
   (cds?'<tr class="tot"><td colspan="3">الإجمالي</td><td class="n">'+f2(t.cdsVal)+'</td><td></td><td class="n">'+f2(t.cdsTax)+'</td><td class="n b">'+f2(t.cds)+'</td><td></td></tr>':'')+
   '</tbody></table></div><div class="row"><button class="sm pri" onclick="cdAddLine()">+ بند خصم على العقد</button><span class="hint">اكتب النسبة % والقيمة بتتحسب لوحدها على المطالبة، والاتنين بيروحوا على العقد على طول — وتقدر تكتب القيمة بإيدك لو البند مبلغ ثابت. الضريبة بتتحسب أوتوماتيك بنسبة ضريبة القيمة المضافة على الخصم ('+f2(dnVatRate(d))+'%)، وتقدر تعدّلها من تحت.</span>'+
@@ -2476,7 +2478,9 @@ var A={uid:'',name:'',co:'بشاير هايبر ماركت',logo:'',sups:[],sup:
  ckOF:'',ckOT:'',ckCF:'',ckCT:'',ckSupEdit:'',ocrKey:'',ocrModel:'',ocrEngine:'gemini',
  navOff:(function(){try{return localStorage.getItem('bz_navoff')==='1'}catch(e){return false}})()};
 function toast(m){var e=document.getElementById('toast');if(!e)return;e.textContent=m;e.className='show';clearTimeout(toast.t);toast.t=setTimeout(function(){e.className=''},2600)}
-function W(p,data,merge){return FS.setDoc(FS.doc(DB,p),data,merge?{merge:true}:undefined)}
+function W(p,data,merge){
+ try{return FS.setDoc(FS.doc(DB,p),data,merge?{merge:true}:undefined)}
+ catch(e){return Promise.reject(e)}}
 function DEL(p){return FS.deleteDoc(FS.doc(DB,p))}
 function aud(act,target,targetName,det){
  try{FS.addDoc(FS.collection(DB,'audit'),{by:A.uid,at:FS.serverTimestamp(),act:act,target:String(target||''),targetName:targetName||'',det:det||''})}catch(e){}
@@ -2975,6 +2979,10 @@ function mergeRun(key){
 function cdTaxToggle(k){
  var f=spEntryFind('cds',k);if(!f)return;
  var r=f.entry;r.taxed=cdTaxed(r)?0:1;
+ /* نفس العلامة على سطر الإشعار لو موجود */
+ try{var dn=f.doc.dn||{};
+  if(Array.isArray(dn.rows)){var nm=(r.name||'خصم تعاقدي');
+   dn.rows.forEach(function(z){if(z&&z.txt===nm)z.taxed=r.taxed})}}catch(e){}
  if(r.taxed&&r.taxAuto!==0&&!spn(r.tax))r.tax=cdDefTax(f.doc,r.amt);
  f.doc.updatedAt=Date.now();f.doc.by=A.uid;A.all[f.doc.id]=f.doc;
  W('supst/'+f.doc.id,f.doc).then(function(){
@@ -3299,7 +3307,16 @@ function dnRowSet(i,f,v){
  R[i][f]=(f=='amt')?spn(v):String(v||'');
  saveBucketSoon(A.doc);render()}
 function dnRowDel(i){var R=dnRowsRec();R.splice(i,1);saveBucketSoon(A.doc);render()}
-function dnRowAdd(){var R=dnRowsRec();R.push({txt:'',amt:0,pct:0,taxed:0});saveBucketSoon(A.doc);render()}
+function dnRowAdd(){var R=dnRowsRec();R.push({txt:'',amt:0,pct:0,taxed:1});saveBucketSoon(A.doc);render()}
+/* علامة «عليه ضريبة» على سطر في الإشعار */
+function dnRowTaxed(i){
+ var R=dnRowsRec();if(!R[i])return;
+ var d=A.doc,on=R[i].taxed?0:1;
+ R[i].taxed=on;
+ /* السطر لو جاي من بند خصم تعاقدي، العلامة تتغيّر على البند كمان — عشان الإشعار والمطالبة يفضلوا بنفس الرقم */
+ var hit=(d.cds||[]).filter(function(x){return (x.name||'خصم تعاقدي')===R[i].txt})[0];
+ if(hit){hit.taxed=on;if(on&&hit.taxAuto!==0&&!spn(hit.tax))hit.tax=cdDefTax(d,hit.amt)}
+ saveBucketSoon(d);render()}
 function dnFromData(){
  var d=A.doc;if(!d)return;
  d.dn=d.dn||{};
@@ -4284,9 +4301,14 @@ function dcSaveLines(c,arr){
  var i=-1;for(var j=0;j<A.dc.length;j++)if(A.dc[j].id==c.id)i=j;
  if(i>-1)A.dc[i]=rec;else A.dc.push(rec);
  return W('dc/'+c.id,rec).then(function(){return rec})}
-/* + بند خصم من المطالبة: بيتضاف على عقد المورد أوتوماتيك */
+/* + بند خصم من المطالبة: بيتضاف على المطالبة على طول، وبيتحفظ على عقد المورد في الخلفية */
 function cdAddLine(){
  var d=A.doc;
+ if(!d&&A.sup){                       /* الشهر لسه ما اتحمّلش: نحمّله ونضيف */
+  var mm=String((A.to||A.from||A.m)||A.m).slice(0,7);
+  openStatement(A.sup,mm,true);
+  setTimeout(function(){cdAddLine()},1200);
+  return}
  if(!d||!d.sup){toast('اختار مورد الأول');return}
  var m=String(d.month||A.m).slice(0,7);
  var pick=cdPickContract(d.sup,m),c=pick.contract;
@@ -4295,20 +4317,26 @@ function cdAddLine(){
  L.kind='monthly';L.unit='amt';L.val=0;L.qty=1;L.cycle='m';L.apply='each';
  L.name='بند خصم جديد';L.src='من شاشة المطالبة';
  var arr=(pick.made?[]:dcLines(c)).concat([L]);
- dcSaveLines(c,arr).then(function(){
-  d.cds=d.cds||[];
-  var key=dcLineKey(c,L),has=0;
-  d.cds.forEach(function(x){if(x.dc==key)has=1});
-  if(!has)d.cds.push({k:spKey('c'),name:dcLineName(L,c),amt:0,tax:0,taxed:1,taxAuto:1,dc:key,auto:1,
-   line:L.id||'',kind:L.kind||'monthly',date:(d.to||spEnd(d.month)),cycle:dcCycleOf(L),apply:dcApplyOf(L),
-   win:'',src:L.src||'',contract:c.name||''});
-  var n=dcApply(d);
-  saveBucketSoon(d);
-  aud('إضافة بند على العقد من المطالبة',c.id,L.name,'قيمة 0 — '+(pick.made?'عقد جديد':'عقد موجود'));
-  A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;
-  render();
-  toast(pick.made?'اتعمل عقد للمورد ده واتضاف عليه البند — اكتب قيمته':'البند اتضاف على عقد المورد — اكتب قيمته');
- },function(e){toast('تعذّر إضافة البند'+((e&&e.code)?' ('+e.code+')':''))})}
+ /* 1) السطر على المطالبة الأول — مش مستني الشبكة */
+ d.cds=d.cds||[];
+ var key=dcLineKey(c,L),has=0;
+ d.cds.forEach(function(x){if(x.dc==key)has=1});
+ if(!has)d.cds.push({k:spKey('c'),name:dcLineName(L,c),amt:0,tax:0,taxed:1,taxAuto:1,dc:key,auto:1,
+  line:L.id||'',kind:L.kind||'monthly',date:(d.to||spEnd(d.month)),cycle:dcCycleOf(L),apply:dcApplyOf(L),
+  win:'',src:L.src||'',contract:c.name||''});
+ try{dcApply(d)}catch(e){}
+ saveBucketSoon(d);
+ aud('إضافة بند على العقد من المطالبة',c.id,L.name,'قيمة 0 — '+(pick.made?'عقد جديد':'عقد موجود'));
+ A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;
+ render();
+ /* 2) العقد بيتحفظ في الخلفية — لو فشل السطر بيفضل على المطالبة */
+ var saved=false;
+ try{
+  dcSaveLines(c,arr).then(function(){saved=true},function(e){
+   toast('البند اتضاف على المطالبة، بس حفظه على العقد فشل'+((e&&e.code)?' ('+e.code+')':'')+' — جرّب تاني')
+  })
+ }catch(e){toast('البند اتضاف على المطالبة، بس حفظه على العقد فشل')}
+ toast(pick.made?'اتعمل عقد للمورد ده واتضاف عليه البند — اكتب قيمته':'البند اتضاف — اكتب قيمته')}
 /* تعديل بند من المطالبة بيكتب على العقد نفسه — مفيش نسختين */
 function cdLineSet(k,f,v){
  var fnd=spEntryFind('cds',k);if(!fnd)return;
@@ -7999,7 +8027,7 @@ function xlFullSheets(){
  /* السدادات */
  var pay=[['كود المورد','المورد','التاريخ','الشهر','طريقة السداد','المرجع','المبلغ']];
  /* الخصومات التعاقدية المطبقة على الكشوف */
- var cds=[['كود المورد','المورد','الشهر','البند','المبلغ','الضريبة','الإجمالي']];
+ var cds=[['كود المورد','المورد','الشهر','البند','المبلغ','عليه ضريبة','الضريبة','الإجمالي']];
  Object.keys(A.all||{}).forEach(function(id){
   var d=A.all[id];if(!d)return;
   (d.inv||[]).forEach(function(r){
@@ -8020,9 +8048,10 @@ function xlFullSheets(){
     r.date||'',d.month||'',({transfer:'تحويل بنكي',cheque:'شيك',cash:'نقدي',other:'أخرى'})[r.method]||r.method||'',r.ref||'',
     {v:xlNum(r.amt),s:2}])});
   (d.cds||[]).forEach(function(r){
-   var n=cds.length+1;
+   var n=cds.length+1,on=cdTaxed(r)?'نعم':'لا',tx=xlNum(cdTaxed(r)?r.tax:0);
    cds.push([d.sup||'',{f:'IFERROR(VLOOKUP(A'+n+",'الموردين'!$A:$B,2,FALSE),\"\")"},
-    d.month||'',r.name||'',{v:xlNum(r.amt),s:2},{v:xlNum(r.tax),s:2},{v:xlNum(r2(spn(r.amt)+spn(r.tax))),s:2}])})});
+    d.month||'',r.name||'',{v:xlNum(r.amt),s:2},on,
+    {f:'IF($F'+n+'="نعم",'+tx+',0)',s:2},{f:'E'+n+'+G'+n,s:2}])})});
  /* المطالبة — كلها بمعادلات على الشيتات التانية */
  var clm=[['كود المورد','المورد','من','إلى','الشهر','إجمالي الفواتير','المرتجعات','خصومات تعاقدية','ضريبة القيمة المضافة','خصم منبع','السدادات','صافي المطالبة','الحالة','رقم المطالبة','تاريخ المطالبة']];
  Object.keys(A.all||{}).forEach(function(id){
@@ -8033,7 +8062,7 @@ function xlFullSheets(){
    {f:'SUMIFS(الفواتير!$H:$H,الفواتير!$A:$A,$A'+n+',الفواتير!$I:$I,$E'+n+')',s:2},
    {f:'SUMIFS(المرتجعات!$F:$F,المرتجعات!$A:$A,$A'+n+',المرتجعات!$E:$E,$E'+n+')',s:2},
    {f:'SUMIFS(الخصومات!$E:$E,الخصومات!$A:$A,$A'+n+',الخصومات!$C:$C,$E'+n+')',s:2},
-   {f:'SUMIFS(الخصومات!$F:$F,الخصومات!$A:$A,$A'+n+',الخصومات!$C:$C,$E'+n+')',s:2},
+   {f:'SUMIFS(الخصومات!$G:$G,الخصومات!$A:$A,$A'+n+',الخصومات!$C:$C,$E'+n+')',s:2},
    {f:'ROUND(H'+n+'*'+dnWhRate(d)+'/100,2)',s:2},
    {f:'SUMIFS(السدادات!$G:$G,السدادات!$A:$A,$A'+n+',السدادات!$D:$D,$E'+n+')',s:2},
    {f:'F'+n+'-G'+n+'-H'+n+'-I'+n+'+J'+n+'-K'+n,s:2},
@@ -8072,7 +8101,7 @@ function xlFullSheets(){
   {name:'أصناف الفواتير',rows:itm,widths:[12,24,14,12,10,14,28,10,10,12,14,16]},
   {name:'المرتجعات',rows:ret,widths:[12,24,14,12,10,14,18,24]},
   {name:'السدادات',rows:pay,widths:[12,24,12,10,14,16,14]},
-  {name:'الخصومات',rows:cds,widths:[12,24,10,26,14,12,14]},
+  {name:'الخصومات',rows:cds,widths:[12,24,10,26,14,13,14,14]},
   {name:'المطالبة',rows:clm,widths:[12,26,12,12,10,17,14,21,24,14,14,17,10,14,14]},
   {name:'العقود',rows:dcs,widths:[12,24,26,12,12,30,12,10,10,10,10,10,12,12,14,22,26]},
   {name:'أذون الاستلام',rows:grn,widths:[12,24,14,12,14,18]},
