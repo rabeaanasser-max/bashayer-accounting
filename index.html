@@ -2370,12 +2370,12 @@ function sections(d,t){
    '<span class="hint">الضريبة: <b>'+f2(t.cdsTax)+'</b> · خصم المنبع: <b>'+f2(t.wh)+'</b></span></div>'+
   (function(){var S=(d.cds||[]).filter(function(x){return cdScopeSel(x)});
    if(!S.length)return'';
-   return'<div class="row" style="margin-top:8px;align-items:flex-start"><label class="mut">فواتير الخصم المحدد</label><div style="display:flex;flex-wrap:wrap;gap:6px">'+
+   return'<div class="row" style="margin-top:8px;align-items:flex-start"><label class="mut">فواتير الخصم المحدد<span class="hint" style="display:block;font-size:10px">القيم قبل الضريبة</span></label><div style="display:flex;flex-wrap:wrap;gap:6px">'+
     S.map(function(x){return'<div class="card" style="padding:6px 8px;margin:0"><div class="mut" style="font-size:11px">'+esc(x.name||'خصم')+'</div>'+
      (d.inv||[]).map(function(r){var on=cdInvsOf(x).indexOf(r.k)>-1;
       return'<label style="display:inline-flex;align-items:center;gap:4px;margin:3px 6px 0 0;font-size:12px">'+
        '<input type="checkbox" '+(on?'checked':'')+' onchange="cdInvToggle(\''+x.k+'\',\''+r.k+'\',this.checked)"> '+
-       esc((r.num||r.date||'')+' · '+f2(invGross(r)))+'</label>'}).join('')+'</div>'}).join('')+
+       esc((r.num||r.date||'')+' · '+f2(invEx(r)))+'</label>'}).join('')+'</div>'}).join('')+
     '</div></div>'})()+
   '<div class="row" style="margin-top:10px"><label class="mut">إشعار خصم رقم</label><input class="spi" style="width:150px" placeholder="'+esc('DN-'+d.month)+'" value="'+esc(d.dn.no||'')+'" onchange="dnSet(\'no\',this.value)">'+
   '<label class="mut">بتاريخ</label><input class="spi" type="date" style="width:150px" value="'+esc(d.dn.date||'')+'" onchange="dnSet(\'date\',this.value)">'+
@@ -2658,6 +2658,7 @@ async function openStatement(sup,m,force){
  }catch(e){A.err='تعذّر فتح الكشف ('+(e.code||'')+')'}
  A.busy=false;
  var nAdd=A.doc?dcApply(A.doc):0;
+ if(A.doc&&cdSyncScoped(A.doc))nAdd=nAdd||1;
  if(nAdd)saveDoc(true);
  rebuild(false);
  if(nAdd)toast('اتضاف '+nAdd+' خصم من عقود المورد');
@@ -3429,7 +3430,7 @@ function cdScopeSet(k,v){
  if(r.scope!='sel')r.invs=[];
  if(r.scope=='sel'&&!(r.invs||[]).length)r.invs=(f.doc.inv||[]).map(function(x){return x.k});
  /* بنود العقد: النسبة بتتحسب على الأساس الجديد على طول */
- if(r.dc){var c=dcById(String(r.dc).split('#')[0]),L=cdRowLine(r);if(c&&L)cdRecalc(f.doc,r,c,L)}
+ if(r.dc){var c=dcById(String(r.dc).split('#')[0]),L=cdRowLine(r);if(c&&L)cdRecalc(f.doc,r,c,L);else cdSyncScoped(f.doc)}
  saveBucketSoon(f.doc);
  if(A.sup)A.view=spPeriod(A.sup,A.from,A.to);
  render()}
@@ -3439,7 +3440,7 @@ function cdInvToggle(k,invk,on){
  var i=r.invs.indexOf(invk);
  if(on&&i<0)r.invs.push(invk);
  if(!on&&i>-1)r.invs.splice(i,1);
- if(r.dc){var c=dcById(String(r.dc).split('#')[0])||{},L=cdRowLine(r);if(L)cdRecalc(f.doc,r,c,L)}
+ if(r.dc){var c=dcById(String(r.dc).split('#')[0])||{},L=cdRowLine(r);if(L)cdRecalc(f.doc,r,c,L);else cdSyncScoped(f.doc)}
  saveBucketSoon(f.doc);
  if(A.sup)A.view=spPeriod(A.sup,A.from,A.to);
  render()}
@@ -4388,12 +4389,15 @@ function dcApply(d,silent){
    if(!dcTargetOK(L,base))return;   /* الهدف ما اتحققش — البند ما يستحقش */
    var amt=dcValue(L,base);
    if(!(Math.abs(amt)>0.005))return;
-   d.cds.push({k:spKey('c'),name:dcLineName(L,c),amt:amt,tax:cdDefTax(base,amt),taxed:1,taxAuto:1,
-    base:dcBaseVal(L,base),basetxt:dcBaseLabel(L),retord:retOrd(),
+   var row={k:spKey('c'),name:dcLineName(L,c),amt:amt,tax:cdDefTax(base,amt),taxed:1,taxAuto:1,
+    base:dcBaseVal(L,base),basetxt:'',retord:retOrd(),
     dc:key,auto:1,line:L.id||'',kind:L.kind||'',
     date:(d.to||spEnd(d.month)),cycle:dcCycleOf(L),apply:dcApplyOf(L),win:w.from+' → '+w.to,
-    src:L.src||c.src||'',contract:c.name||''});
+    src:L.src||c.src||'',contract:c.name||''};
+   row.basetxt=cdBaseTxt(row,L,base);
+   d.cds.push(row);
    have[key]=1;n++})});
+ try{cdSyncScoped(d)}catch(e){}
  if(n&&!silent)aud('تطبيق عقود خصم',d.sup,d.name,'شهر '+d.month+' — '+n+' بند');
  return n}
 /* ربط بنود العقد بالمورد أوتوماتيك: بتتطبق على كل شهور الفترة المعروضة من غير أي زرار */
@@ -4527,13 +4531,43 @@ function cdRecalc(d,r,c,L){
  base=cdScopeDoc(base,r);
  r.name=dcLineName(L,c);
  r.amt=dcValue(L,base);
- r.base=dcBaseVal(L,base);r.basetxt=dcBaseLabel(L);r.retord=retOrd();
+ r.base=dcBaseVal(L,base);r.basetxt=cdBaseTxt(r,L,base);r.retord=retOrd();
  if(cdTaxed(r))r.tax=cdDefTax(base,r.amt);
  r.line=L.id||'';r.contract=c.name||'';
  d.updatedAt=Date.now();d.by=A.uid;A.all[d.id]=d;
  saveBucketSoon(d);
  A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;
  render()}
+/* نص «الأساس اللي اتحسب عليه»: بيقول صريح إذا الأساس فواتير محددة ولا الشهر كله */
+function cdBaseTxt(r,L,base){
+ var lab=dcBaseLabel(L),b=(L&&L.base)||'gross';
+ if((L&&L.unit)=='amt'||(b!='gross'&&b!='net'))return lab;   /* مبلغ ثابت / أصناف / رصيد أول */
+ var cy=dcCycleOf(L);
+ var per=cy=='q'?'إجمالي فواتير الربع':(cy=='y'?'إجمالي فواتير السنة':'إجمالي فواتير الشهر');
+ var note=(retOrd()=='before')?'قبل المرتجعات':'بعد المرتجع';
+ if(cdScopeSel(r)){
+  var nums=[];
+  ((base&&base.inv)||[]).forEach(function(x){nums.push(x.num||x.date||'')});
+  return 'فواتير محددة'+(nums.length?(': '+nums.join(' · ')):'')+' — قبل الضريبة '+note}
+ return per+' — قبل الضريبة '+note}
+/* إصلاح البنود المحددة اللي أساسها اتحسب على الشهر (بيانات قديمة): بيعيد الحساب على الفواتير المعلّمة بس */
+function cdSyncScoped(d){
+ if(!d||!d.cds)return 0;
+ var m0=String(d.month||A.m).slice(0,7),n=0;
+ d.cds.forEach(function(r){
+  if(!r.dc||!cdScopeSel(r))return;
+  var c=dcById(String(r.dc).split('#')[0]);if(!c)return;
+  var L=cdRowLine(r);if(!L)return;
+  var w=dcLineWin(c,L,m0);
+  var fm=(w&&w.from)||m0,tm=(w&&w.to)||m0;
+  var base=(fm==tm)?d:dcAgg(d.sup,fm,tm);
+  base=cdScopeDoc(base,r);
+  var amt=dcValue(L,base),bs=dcBaseVal(L,base);
+  var changed=Math.abs(spn(r.amt)-amt)>0.005||Math.abs(spn(r.base)-bs)>0.005;
+  r.amt=amt;r.base=bs;r.basetxt=cdBaseTxt(r,L,base);
+  if(cdTaxed(r))r.tax=cdDefTax(base,amt);
+  if(changed)n++});
+ return n}
 /* فتح العقد من على السطر */
 function cdLineOpen(k){
  var fnd=spEntryFind('cds',k);if(!fnd)return;
