@@ -920,7 +920,31 @@ function invGross(r){return r2(invEx(r)+invTax(r))}
 /* كل بند خصم عليه ضريبته لوحده: عليه ضريبة / بدون ضريبة، وبمبلغ ضريبة بيتكتب ويتعدل */
 function cdTaxed(x){return !(x&&x.taxed===0)}
 function cdTax(x){return cdTaxed(x)?spn(x&&x.tax):0}
-function cdTotal(x){return r2(spn(x&&x.amt)+cdTax(x))}
+/* الأساس والقيمة الفعليين لبند «فواتير محددة» — بيتحسبوا وقت العرض من الفواتير المعلّمة،
+   مش من الرقم المخزّن، عشان الشاشة والمطالبة والإشعار يفضلوا على نفس الرقم مهما كان تاريخ السطر */
+function cdLive(x){
+ var o={amt:spn(x&&x.amt),base:spn(x&&x.base),tax:cdTaxed(x)?spn(x&&x.tax):0};
+ try{
+  if(!x||!x.dc)return o;
+  if(typeof cdScopeSel!=='function'||!cdScopeSel(x))return o;
+  var fnd=(typeof spEntryFind==='function')?spEntryFind('cds',x.k):null;
+  if(!fnd)return o;
+  var d=fnd.doc,m0=String(d.month||A.m).slice(0,7);
+  var c=dcById(String(x.dc).split('#')[0]),L=c?cdRowLine(x):null;
+  var fake=null;
+  if(!L){
+   if(!(spn(x.pct)>0))return o;
+   fake={unit:'pct',val:spn(x.pct),base:'gross',cycle:'m',apply:'each',id:''};L=fake}
+  var fm=m0,tm=m0;
+  if(c&&!fake){var w=dcLineWin(c,L,m0);fm=(w&&w.from)||m0;tm=(w&&w.to)||m0}
+  var base=(fm==tm)?d:dcAgg(d.sup,fm,tm);
+  base=cdScopeDoc(base,x);
+  var amt=dcValue(L,base);
+  o.amt=amt;o.base=dcBaseVal(L,base);
+  o.tax=cdTaxed(x)?cdDefTax(base,amt):0;
+ }catch(e){}
+ return o}
+function cdTotal(x){var v=cdLive(x);return r2(v.amt+v.tax)}
 /* نسبة الضريبة السارية على الفواتير (اللي عليها ضريبة) في المستند أو الفترة */
 function cdRate(d){
  var t=spCalc(d),ex=0,tax=0;
@@ -999,12 +1023,12 @@ function spCalc(d){
   var row={k:r.k,date:r.date||'',num:r.num||'',ex:ex,tax:tax,gross:gross,disc:disc,netd:netd,due:netd,ref:r.grnref||'',taxed:invTaxed(r)};
   t.ex+=ex;t.tax+=tax;t.gross+=gross;t.disc+=disc;t.netd+=netd;t.due+=netd;t.n++;t.rows.push(row)});
  t.retAll=(d.ret||[]).reduce(function(s,x){return s+spn(x.amt)},0);
- t.cdsVal=(d.cds||[]).reduce(function(s,x){return s+spn(x.amt)},0);
- t.cdsTax=(d.cds||[]).reduce(function(s,x){return s+cdTax(x)},0);
- t.cds=(d.cds||[]).reduce(function(s,x){return s+cdTotal(x)},0);
+ t.cdsVal=(d.cds||[]).reduce(function(s,x){return s+cdLive(x).amt},0);
+ t.cdsTax=(d.cds||[]).reduce(function(s,x){return s+cdLive(x).tax},0);
+ t.cds=(d.cds||[]).reduce(function(s,x){var v=cdLive(x);return s+v.amt+v.tax},0);
  t.vatRate=dnVatRate(d);t.whRate=dnWhRate(d);
  /* خصم المنبع بيتحسب على قيمة الخصم اللي عليها ضريبة، وبيترد للمورد (بيقلّل اللي عليه) */
- t.whBase=r2((d.cds||[]).reduce(function(s2,x){return s2+(cdTaxed(x)?spn(x.amt):0)},0));
+ t.whBase=r2((d.cds||[]).reduce(function(s2,x){return s2+(cdTaxed(x)?cdLive(x).amt:0)},0));
  t.wh=r2(t.whBase*t.whRate/100);
  t.pay=(d.pay||[]).reduce(function(s,x){return s+spn(x.amt)},0);
  t.open=spn(d.open);
@@ -2327,11 +2351,12 @@ function sections(d,t){
   var nameCell=x.dc
    ?'<input class="spi" style="width:225px" value="'+esc(x.name||'')+'" onchange="cdLineSet(\''+x.k+'\',\'name\',this.value)" title="اسم البند — بيتعدل على العقد"> <span class="tag t-ok">من العقد</span>'
    :spTxt('cds',x.k,'name',x.name,225,'بند الخصم (يدوي)')+' <span class="tag t-mut">يدوي</span>';
+  var live=x.dc?cdLive(x):null;
   var amtCell=x.dc
-   ?'<input class="spi" style="width:105px" value="'+esc(String(spn(x.amt)))+'" onchange="cdLineSet(\''+x.k+'\',\'val\',this.value)" title="القيمة قبل الضريبة على المطالبة — لو كتبتها بإيدك البند يبقى مبلغ ثابت">'
+   ?'<input class="spi" style="width:105px" value="'+esc(String(spn(live.amt)))+'" onchange="cdLineSet(\''+x.k+'\',\'val\',this.value)" title="القيمة قبل الضريبة على المطالبة — لو كتبتها بإيدك البند يبقى مبلغ ثابت">'
    :spInp('cds',x.k,'amt',x.amt,100);
   var taxCell='<td class="c"><input type="checkbox" '+(cdTaxed(x)?'checked':'')+' onchange="cdTaxToggle(\''+x.k+'\')" title="علّم السطر لو عليه ضريبة قيمة مضافة"></td>'+
-   (x.dc?'<td>'+f2(cdTax(x))+'</td>':'<td>'+spInp('cds',x.k,'tax',cdTax(x),90)+'</td>');
+   (x.dc?'<td>'+f2(live.tax)+'</td>':'<td>'+spInp('cds',x.k,'tax',cdTax(x),90)+'</td>');
   var act=x.dc
    ?'<button class="sm" onclick="cdLineOpen(\''+x.k+'\')" title="افتح العقد وعدّل البند">العقد</button> <button class="sm no" onclick="spDel(\'cds\',\''+x.k+'\')" title="استبعاد البند من الشهر ده — البند بيفضل في العقد">استبعاد</button>'
    :spDelBtn('cds',x.k)+' <button class="sm" onclick="cdToContract(\''+x.k+'\')" title="حوّله لبند على عقد المورد">للعقد</button>';
@@ -4567,6 +4592,14 @@ function cdSyncScoped(d){
   r.amt=amt;r.base=bs;r.basetxt=cdBaseTxt(r,L,base);
   if(cdTaxed(r))r.tax=cdDefTax(base,amt);
   if(changed)n++});
+ return n}
+/* تصحيح شامل قبل أي رسم: أساس كل بند «فواتير محددة» بيتحسب من الفواتير المعلّمة، ولو اتغيّر بيتحفظ */
+function cdSyncAll(){
+ var n=0,changed=[];
+ function one(d){if(!d||!d.cds)return;var k=cdSyncScoped(d);if(k){n+=k;changed.push(d)}}
+ try{one(A.doc)}catch(e){}
+ try{if(A.sup&&typeof spBuckets==='function')spBuckets(A.sup).forEach(one)}catch(e){}
+ if(n)changed.forEach(function(d){try{saveBucketSoon(d)}catch(e){}});
  return n}
 /* فتح العقد من على السطر */
 function cdLineOpen(k){
@@ -8634,6 +8667,8 @@ function _render(){
 }
 
 function render(){
+ /* البنود المحددة بتتصحح قبل الرسم — عشان الأرقام على الشاشة تتبع الاختيار مهما كان مصدر البيانات */
+ try{if(typeof cdSyncAll==='function')cdSyncAll()}catch(e){}
  try{_render();bzStep('ok')}
  catch(e){try{showFatal(e)}catch(_){}}
  try{if(LANG==='en')i18nApply()}catch(e){}}
