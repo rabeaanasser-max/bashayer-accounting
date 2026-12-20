@@ -1689,7 +1689,7 @@ function ckFilterHTML(rep,filter){
    var o={diff:0,open:1,collected:2};
    return (o[a.status]-o[b.status])||((a.no||'')<(b.no||'')?-1:1)});
  var m=rep.meta||{},today=ymd(new Date());
- var tag=function(st){return st=='collected'?'متحصل':(st=='diff'?'فرق مبلغ':'مفتوح')};
+ var tag=function(st){return st=='collected'?'متحصل':(st=='diff'?'فرق مبلغ':(st=='returned'?'مرتجع':(st=='cancelled'?'ملغي':'مفتوح')))};
  var rows=L.map(function(x){
   var nm2=ckRowName(x),og2=ckOrigOf(x.no);
   return'<tr><td class="c" dir="ltr">'+esc(x.no||'')+'</td><td>'+esc(nm2)+'</td><td>'+esc((og2&&ckSupNorm(og2)!=ckSupNorm(nm2))?og2:'')+'</td>'+
@@ -2209,7 +2209,7 @@ function invView(){
 /* ---------- الشيكات ---------- */
 function ckFiltered(){
  var L=A.cheques||[];
- if(A.ckF=='open'||A.ckF=='collected'||A.ckF=='returned')return L.filter(function(c){return c.status==A.ckF});
+ if(A.ckF=='open'||A.ckF=='collected'||A.ckF=='returned'||A.ckF=='cancelled')return L.filter(function(c){return c.status==A.ckF});
  return L}
 function ckBankPick(){
  var banks=(A.banks||[]).slice();
@@ -2251,14 +2251,17 @@ function ckBankCard(){
 
 function ckView(){
  var L=ckFiltered(),all=A.cheques||[],op=ckOpen(all),due=ckDueSoon(all,7);
- var f=[['all','الكل'],['open','مفتوح'],['collected','محصّل'],['returned','مرتجع']].map(function(x){
+ var f=[['all','الكل'],['open','مفتوح'],['collected','محصّل'],['returned','مرتجع'],['cancelled','ملغي']].map(function(x){
   return'<button class="sm'+(A.ckF==x[0]?' pri':'')+'" onclick="A.ckF=\''+x[0]+'\';render()">'+x[1]+'</button>'}).join('');
  var rows=L.slice().sort(function(a,b){return (a.due||'')<(b.due||'')?-1:(a.due||'')>(b.due||'')?1:0}).map(function(c){
   var act='';
-  if(c.status=='open')act='<button class="sm pri" onclick="ckCollect(\''+c.id+'\')">تحصيل</button> <button class="sm no" onclick="ckReturn(\''+c.id+'\')">ارتجاع</button>';
+  if(c.status=='open')act='<button class="sm pri" onclick="ckCollect(\''+c.id+'\')">تحصيل</button> <button class="sm no" onclick="ckReturn(\''+c.id+'\')">ارتجاع</button> <button class="sm no" onclick="ckCancel(\''+c.id+'\')">إلغاء</button>';
+  if(c.status=='cancelled')act='<button class="sm" onclick="ckRestore(\''+c.id+'\')">رجّع الشيك</button>';
   if(c.sup&&c.status!='cancelled')act+=' <button class="sm" onclick="ckToPay(\''+c.id+'\')">دفعة في الكشف</button>';
   return'<tr><td>'+(c.dir=='in'?'وارد':'صادر')+'</td><td>'+esc(c.no||'')+'</td><td>'+esc(c.bankName||'')+'</td><td>'+esc(c.supName||'')+'</td>'+
-   '<td>'+esc(c.issue||'')+'</td><td>'+esc(c.due||'')+'</td><td class="n">'+f2(c.amount)+'</td><td>'+ckTag(c.status)+'</td><td>'+act+' <button class="sm no" onclick="ckDel(\''+c.id+'\')">حذف</button></td></tr>'}).join('');
+   '<td>'+esc(c.issue||'')+'</td><td>'+esc(c.due||'')+'</td><td class="n">'+f2(c.amount)+'</td><td>'+ckTag(c.status)+
+   (c.status=='cancelled'&&c.cancelledAt?'<div class="mut" style="font-size:10.5px">'+esc(c.cancelledAt)+(c.cancelledBy?' · '+esc(c.cancelledBy):'')+'</div>':'')+
+   '</td><td>'+act+' <button class="sm no" onclick="ckDel(\''+c.id+'\')">حذف</button></td></tr>'}).join('');
  return'<main class="main">'+
    '<div class="bar"><div class="ttl">الشيكات</div><div class="acts">'+f+'<button class="sm pri" onclick="printCheques()">طباعة / PDF</button></div></div>'+
    (due.length?'<div class="card warnc">في <b>'+due.length+'</b> شيك مستحق خلال 7 أيام بإجمالي <b>'+f2(ckSum(due))+'</b>.</div>':'')+
@@ -2947,6 +2950,53 @@ function ckReturn(id){
  c.status='returned';
  W('cheques/'+c.id,{status:'returned',returnedAt:today},true).then(function(){render();toast('اتسجل مرتجع');aud('ارتجاع شيك',c.id,c.no,'بمبلغ '+f2(c.amount))},
   function(){toast('تعذّر الحفظ')})}
+/* إلغاء شيك مفتوح من سجل الشيكات — يفضل في السجل بحالة «ملغي» بتاريخه ومين لغاه */
+function ckCancel(id){
+ var c=ckById(id);if(!c)return;
+ if(c.status!='open'){toast('الإلغاء للشيكات المفتوحة بس');return}
+ if(!confirm('متأكد إنك عايز تلغي شيك رقم '+(c.no||'')+' بمبلغ '+f2(c.amount)+'؟\nهيتشال من الشيكات المفتوحة ومن المتابعة، ويفضل في السجل بحالة «ملغي» بتاريخ النهاردة.'))return;
+ var at=ymd(new Date()),by=(A.name||A.uid||'');
+ c.status='cancelled';c.cancelledAt=at;c.cancelledBy=by;
+ var done=function(){ckPayLink(c,1);ckCancelMirror(c,1);render();toast('الشيك رقم '+(c.no||'')+' اتلغى');
+   try{aud('إلغاء شيك',c.id,c.no,'بمبلغ '+f2(c.amount))}catch(e){}};
+ var bad=function(){c.status='open';delete c.cancelledAt;render();toast('تعذّر الحفظ')};
+ try{W('cheques/'+id,{status:'cancelled',cancelledAt:at,cancelledBy:by},true).then(done,bad)}catch(e){done()}}
+function ckRestore(id){
+ var c=ckById(id);if(!c||c.status!='cancelled')return;
+ if(!confirm('رجّع الشيك رقم '+(c.no||'')+' للمفتوح؟'))return;
+ c.status='open';var at=c.cancelledAt,by=c.cancelledBy;delete c.cancelledAt;delete c.cancelledBy;
+ var done=function(){ckPayLink(c,0);ckCancelMirror(c,0);render();toast('الشيك رجع مفتوح');
+   try{aud('تراجع عن إلغاء شيك',c.id,c.no,'')}catch(e){}};
+ var bad=function(){c.status='cancelled';c.cancelledAt=at;c.cancelledBy=by;render();toast('تعذّر الحفظ')};
+ try{W('cheques/'+id,{status:'open',cancelledAt:null,cancelledBy:null},true).then(done,bad)}catch(e){done()}}
+/* نفس الشيك في قيود أوراق الدفع (الجاي من ملف الكشف) بيتلغى معاه */
+function ckCancelMirror(c,on){
+ try{
+  var k=ckStrip0(c.no),st=(A.ckState&&A.ckState.cheques)||{},rec=st[k];
+  if(!rec||rec.status=='collected')return;
+  if(on){rec.cancelled=1;rec.cancelledAt=c.cancelledAt||ymd(new Date());rec.cancelledBy=c.cancelledBy||(A.name||'')}
+  else{delete rec.cancelled;delete rec.cancelledAt;delete rec.cancelledBy}
+  ckStateSave()}catch(e){}}
+/* دفعة الشيك في كشف المورد (لو اتسجلت) بتتشال مع الإلغاء وترجع مع التراجع */
+function ckPayLink(c,off){
+ try{
+  if(!c.sup||!c.no)return;
+  var m=String(c.due||'').slice(0,7)||A.m,docId=spId(c.sup,m),d=A.all&&A.all[docId];
+  if(!d||!d.pay)return;
+  var hit=d.pay.filter(function(p){return p.method=='cheque'&&String(p.ref||'')==String(c.no)&&Math.abs(spn(p.amt)-spn(c.amount))<0.005})[0];
+  if(off){
+   if(!hit)return;
+   d.pay=d.pay.filter(function(p){return p!==hit});
+   d.updatedAt=Date.now();d.by=A.uid;A.all[docId]=d;
+   if(A.doc&&A.doc.id==docId)A.doc=d;
+   W('supst/'+docId,d);
+  }else{
+   if(hit)return;
+   d.pay.push({k:spKey('p'),date:c.due||ymd(new Date()),method:'cheque',ref:c.no,amt:spn(c.amount)});
+   d.updatedAt=Date.now();d.by=A.uid;A.all[docId]=d;
+   if(A.doc&&A.doc.id==docId)A.doc=d;
+   W('supst/'+docId,d)}}
+ catch(e){}}
 function ckDel(id){
  var c=ckById(id);if(!c)return;
  if(!confirm(isEN()?('Delete cheque no. '+(c.no||'')+' permanently?'):('حذف الشيك رقم '+(c.no||'')+' نهائيًا؟')))return;
@@ -7174,6 +7224,8 @@ function ppRows(){
  var st=(A.ckState&&A.ckState.cheques)||{},out=[];
  Object.keys(st).forEach(function(k){
   var c=st[k];if(!k||!c)return;
+  /* الشيك الملغي مابيسيبش أي قيد — لا دائن تحت التحصيل ولا غيره */
+  if(c.cancelled)return;
   var amt=spn(c.amount),bAmt=spn(c.bankAmt),col=(c.status=='collected'),hasD=!!(bAmt&&Math.abs(amt-bAmt)>0.005);
   var nm=c.supName||c.name||'',orig=c.nameOrig||c.name||'';
   out.push({key:'pp:cr:'+k,acc:'paperpay',dir:'credit',no:c.no||'',
@@ -7284,6 +7336,63 @@ function ppQSet(v){
  var n=document.getElementById('pp_q');
  if(n){try{n.focus();if(pos!=null)n.setSelectionRange(pos,pos)}catch(e){}}
 }
+/* ---------- إلغاء شيك مفتوح من أوراق الدفع ---------- */
+function ppCancelList(){
+ var st=(A.ckState&&A.ckState.cheques)||{},out=[];
+ Object.keys(st).forEach(function(k){var c=st[k];if(c&&c.cancelled&&c.status!='collected')out.push(c)});
+ return out.sort(function(a,b){return (b.cancelledAt||'')<(a.cancelledAt||'')?-1:1})}
+function ppCancelOne(k,on){
+ var st=(A.ckState&&A.ckState.cheques)||{},c=st[k];if(!c)return;
+ if(c.status=='collected'){toast('الشيك متحصل — مش بيتلغي من هنا');return}
+ var at=ymd(new Date()),by=(A.name||A.uid||'');
+ if(on){
+  c.cancelled=1;c.cancelledAt=at;c.cancelledBy=by;
+ }else{
+  if(!confirm('رجّع الشيك رقم '+(c.no||k)+' للمفتوح؟\nهيرجع لقائمة الشيكات المفتوحة وقيوده هترجع زي ما كانت.'))return;
+  delete c.cancelled;delete c.cancelledAt;delete c.cancelledBy;
+ }
+ ckStateSave().then(function(){
+  /* لو الشيك ده مسجل في سجل الشيكات، حالته تتغير معاه */
+  try{
+   var reg=(A.cheques||[]).filter(function(x){return (c.regId&&x.id==c.regId)||(!c.regId&&ckStrip0(x.no)==k)})[0];
+   if(reg&&reg.status!='collected'){
+    if(on){reg.status='cancelled';reg.cancelledAt=at;reg.cancelledBy=by;W('cheques/'+reg.id,{status:'cancelled',cancelledAt:at,cancelledBy:by},true)}
+    else{reg.status='open';delete reg.cancelledAt;delete reg.cancelledBy;W('cheques/'+reg.id,{status:'open',cancelledAt:null,cancelledBy:null},true)}}}
+  catch(e){}
+  try{aud(on?'إلغاء شيك من أوراق الدفع':'تراجع عن إلغاء شيك',k,c.no||'','بمبلغ '+f2(spn(c.amount)))}catch(e){}
+  render();toast(on?('الشيك رقم '+(c.no||k)+' اتلغى'):('الشيك رقم '+(c.no||k)+' رجع مفتوح'))},
+  function(){render();toast('تعذّر الحفظ')})}
+/* التأكيد جوه الشاشة (مش نافذة المتصفح) — بيبان اسم الشيك والمبلغ قبل أي تغيير */
+function ppCancel(k){
+ var st=(A.ckState&&A.ckState.cheques)||{},c=st[k];if(!c)return;
+ if(c.status=='collected'){toast('الشيك متحصل — مش بيتلغي من هنا');return}
+ A.ppAsk=k;render()}
+function ppCancelNo(){A.ppAsk=null;render()}
+function ppCancelGo(){var k=A.ppAsk;A.ppAsk=null;if(k)ppCancelOne(k,1);else render()}
+function ppAskBar(){
+ var k=A.ppAsk;if(!k)return'';
+ var c=((A.ckState&&A.ckState.cheques)||{})[k];if(!c)return'';
+ return'<div class="card warnc" style="border-color:#f0b4b4;background:#fff5f5">'+
+  '<div class="hd">تأكيد إلغاء شيك</div>'+
+  '<div style="margin-top:4px">متأكد إنك عايز تلغي شيك رقم <b dir="ltr">'+esc(c.no||k)+'</b> بمبلغ <b>'+f2(spn(c.amount))+'</b>'+
+   (c.supName?' — '+esc(c.supName):'')+'؟</div>'+
+  '<div class="hint" style="margin-top:4px">هيخرج من الشيكات المفتوحة ومن القيود والإجماليات والرصيد، ويفضل في السجل بحالة «ملغي» بتاريخ النهاردة ومين لغاه. وتقدر ترجّعه في أي وقت.</div>'+
+  '<div class="row" style="margin-top:8px;gap:6px">'+
+   '<button class="sm no" onclick="ppCancelGo()">أيوه، الغي الشيك</button>'+
+   '<button class="sm" onclick="ppCancelNo()">لا، رجوع</button></div></div>'}
+function ppRestore(k){ppCancelOne(k,0)}
+/* كارت الشيكات الملغية — عشان تفضل ظاهرة ويتقدر يرجّعها */
+function ppCancelledCard(){
+ var L=ppCancelList();if(!L.length)return'';
+ var rows=L.map(function(c){
+  return'<tr><td dir="ltr">'+esc(c.no||'')+'</td><td>'+esc(c.supName||c.name||'')+'</td>'+
+   '<td class="n">'+f2(spn(c.amount))+'</td><td dir="ltr">'+esc(c.cancelledAt||'')+'</td>'+
+   '<td>'+esc(c.cancelledBy||'')+'</td>'+
+   '<td><button class="sm" onclick="ppRestore(\''+esc(ckStrip0(c.no))+'\')">رجّع الشيك</button></td></tr>'}).join('');
+ return'<div class="card"><div class="hd">شيكات ملغية ('+L.length+') — مستبعدة من القيود والإجماليات</div>'+
+  '<div class="sc"><table class="spt"><thead><tr><th>رقم الشيك</th><th>المورد</th><th>المبلغ</th><th>تاريخ الإلغاء</th><th>لغاه</th><th></th></tr></thead>'+
+  '<tbody>'+rows+'</tbody></table></div>'+
+  '<div class="hint" style="margin-top:6px">الشيك الملغي مابيسيبش أي قيد: لا دائن تحت التحصيل ولا مدين. رجّع الشيك لو اتلغى بالغلط وهترجع قيوده زي ما كانت.</div></div>'}
 function ppLedger(acc){
  var L=ppRows().filter(function(x){return x.acc==acc}),bal=0;
  /* قيود البنك بترتيب تاريخ البنك (تاريخ كشف البنك) تصاعدي، واللي تاريخه
@@ -7328,6 +7437,7 @@ function ppView(){
  var allBal=ledger.length?ledger[ledger.length-1].bal:0;
  var body=L.map(function(x){
   var act=(isDiff&&x.status=='open')?'<button class="sm pri" onclick="ppSettle(\''+esc(x.chk)+'\')">تسوية</button>':'';
+  if(!isDiff&&x.status=='open'&&x.dir=='credit'&&x.chk)act+='<button class="sm no" onclick="ppCancel(\''+esc(x.chk)+'\')">إلغاء</button>';
   return'<tr><td dir="ltr" style="white-space:nowrap">'+esc(x.date||'—')+'</td><td dir="ltr" style="white-space:nowrap">'+esc(x.due||'—')+'</td>'+
    '<td dir="ltr" style="white-space:nowrap">'+esc(x.no||'')+'</td><td>'+esc(x.name||'')+ckWasOf(x.orig,x.name)+
     (ppQ()?'<div class="qtag">'+esc(x.status=='collected'?'متحصل':(x.status=='settled'?'مسوّى':'مفتوح'))+'</div>':'')+'</td>'+
@@ -7363,12 +7473,13 @@ function ppView(){
    '<span class="hint" style="margin-inline-start:6px">بحث برقم الشيك أو بالقيمة — بيشتغل مع الفلاتر.</span></div>'+
    '<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">'+fchips+ppDueInputs()+
    '<span class="hint" style="margin-inline-start:6px">اللي ظاهر في الجدول هو اللي بيتطبع وبيتصدّر ('+L.length+' حركة).</span></div></div>'+
+  ppAskBar()+
   '<div class="card"><div class="sc"><table class="spt sptw" style="min-width:680px"><thead><tr><th>التاريخ</th><th>الاستحقاق</th><th>رقم الشيك</th><th>المورد</th>'+
    '<th>مدين</th><th>دائن</th><th>الرصيد</th><th>الحالة</th><th></th></tr></thead><tbody>'+
    (body||('<tr><td colspan="9" class="mut">'+(ppQ()?'مفيش شيك بالرقم أو القيمة دي':(Object.keys((A.ckState&&A.ckState.cheques)||{}).length?(isDiff?'مفيش فروقات — كل الشيكات مطابقة للبنك':'مفيش حركات في الفلتر ده'):'مفيش حركات. ارفع الملفين في شاشة الشيكات الأول'))+'</td></tr>'))+
    totRows+'</tbody></table></div>'+
    '<div class="hint" style="margin-top:6px">الرصيد الختامي = رصيد الحساب كله ومش بيتغير بالفلتر · الرصيد في العمود جاري على كل حركات الحساب بالترتيب</div>'+
-  '</div></main></div>'}
+  '</div>'+(isDiff?'':ppCancelledCard())+'</main></div>'}
 /* عمود «الاسم الأصلي» في الطباعة/Excel — بيتكتب بس لو الاسم اللي ظاهر مش هو الأصلي */
 function ppOrigCol(x){
  var o=(x&&x.orig)||'',n2=(x&&x.name)||'';
