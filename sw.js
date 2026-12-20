@@ -5,9 +5,12 @@
      فيظهر زرار صغير «في نسخة جديدة» — يفتحها في ثانية.
    - ملفات البرنامج الباقية: من الجهاز على طول وبتتحدث في الخلفية
    - لو أول مرة (مفيش نسخة محفوظة): بنجيب من النت */
-const V = 'v3eabc2dd7b';
+const V = 'v671ef4ac67';
 /* كاش مستقل لملفات فايربيز والخطوط: نسخها ثابتة ومش بتتغير، وبنحتفظ بيها حتى بعد تحديث البرنامج */
 const EXT = 'bashayer-ext-v1';
+/* قارئ النصوص (OCR): ملفات ثابتة، بنحتفظ بيها على الجهاز عشان ما تنزّلش كل مرة */
+const OCR = 'bashayer-ocr-v1';
+const OCR_RE = /^https:\/\/(cdn\.jsdelivr\.net\/npm\/(tesseract|tesseract\.js|tesseract\.js-core)|tessdata\.projectnaptha\.com\/|unpkg\.com\/(tesseract|@tesseract))/;
 const EXT_RE = /^https:\/\/(www\.gstatic\.com\/firebasejs\/|fonts\.googleapis\.com\/|fonts\.gstatic\.com\/)/;
 const SHELL = ['./index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './firebase-config.js'];
 
@@ -23,7 +26,7 @@ self.addEventListener('install', function (e) {
 self.addEventListener('activate', function (e) {
   e.waitUntil((async function () {
     const ks = await caches.keys();
-    await Promise.all(ks.filter(function (k) { return k !== V && k !== EXT }).map(function (k) { return caches.delete(k) }));
+    await Promise.all(ks.filter(function (k) { return k !== V && k !== EXT && k !== OCR }).map(function (k) { return caches.delete(k) }));
     await self.clients.claim();
     notify({ type: 'sw-activated' });
   })());
@@ -78,6 +81,17 @@ self.addEventListener('fetch', function (e) {
       if (hit) return hit;
       const res = await fetch(r);
       if (res && (res.ok || res.type === 'opaque')) { try { await c.put(r, res.clone()) } catch (_) { } }
+      return res;
+    })());
+    return;
+  }
+  if (OCR_RE.test(r.url)) {
+    e.respondWith((async function () {
+      const c = await caches.open(OCR);
+      const hit = await c.match(r);
+      if (hit) return hit;
+      const res = await fetch(r);
+      if (res && (res.ok || res.type === 'opaque')) { try { await c.put(r, res.clone()); } catch (_) { } }
       return res;
     })());
     return;
