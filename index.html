@@ -1829,8 +1829,8 @@ function supAside(){
    (function(){var n=supDupGroups().length;return n?'<button class="sm wide" style="margin-top:6px;border-color:#b45309;color:#b45309" onclick="A.merg=true;render()">تجميع الموردين المتكررين ('+n+')</button>':''})()+'</div>'+
   periodCard()+
   '<div class="card"><div class="hd">مفتاح قراءة الفواتير</div>'+
-   '<div class="hint">مفتاح Gemini API بيخلي البرنامج يقرا الفاتورة من الصورة. بيتخزن في إعدادات البرنامج على فايرستور، وبيتقري وقت القراءة بس، ومش بيظهر في أي شاشة ولا سجل.</div>'+
-   (A.ocrKey?'<div class="row" style="margin-top:6px"><span class="tag t-ok" dir="ltr">••••••'+esc(String(A.ocrKey).slice(-4))+'</span><button class="sm no" onclick="ocrKeyClear()">مسح المفتاح</button></div>':'')+
+   '<div class="hint">مفتاح Gemini API بيخلي البرنامج يقرا الفاتورة من الصورة. <b>بيتخزن على الجهاز ده بس</b> — مش بيتبعت للسيرفر ولا لأي جهاز تاني، ومش بيظهر في أي شاشة ولا سجل.</div>'+
+   (A.ocrKey?'<div class="row" style="margin-top:6px"><span class="tag t-ok">محفوظ على الجهاز ده — آخر 4: <b dir="ltr">'+esc(String(A.ocrKey).slice(-4))+'</b></span><button class="sm no" onclick="ocrKeyClear()">مسح المفتاح</button></div>':'')+
    '<div class="row" style="margin-top:6px"><input class="spi" id="ocr_key" type="password" autocomplete="off" placeholder="'+(A.ocrKey?'مفتاح جديد (اختياري)':'الصق المفتاح هنا')+'" style="width:100%">'+
    '<button class="sm pri" onclick="ocrKeySave(document.getElementById(\'ocr_key\').value)">حفظ</button></div>'+
    '<div class="row" style="margin-top:6px"><label class="mut">النموذج</label><input class="spi" value="'+esc(A.ocrModel||'')+'" placeholder="gemini-3.5-flash-lite" onchange="ocrModelSave(this.value)"></div>'+
@@ -2288,7 +2288,10 @@ async function loadData(){
  try{
   var cs=await FS.getDoc(FS.doc(DB,'acfg/main'));
   if(cs.exists()){var c=cs.data()||{};if(c.co)A.co=c.co;if(c.logo)A.logo=c.logo;A.retOrd=(c.retOrd=='before')?'before':'after';
-   if(c.ocrKey)A.ocrKey=c.ocrKey;if(c.ocrModel)A.ocrModel=c.ocrModel;if(c.ocrEngine)A.ocrEngine=c.ocrEngine}
+   if(c.ocrModel)A.ocrModel=c.ocrModel;if(c.ocrEngine)A.ocrEngine=c.ocrEngine;
+   /* أمان: أي مفتاح قديم اتكتب في الإعدادات المشتركة بيتشال فورًا */
+   if(c.ocrKey!==undefined&&c.ocrKey!==null&&c.ocrKey!==''){A.ocrPurged=1;try{W('acfg/main',{ocrKey:FS.deleteField()},true)}catch(e){}}
+   A.ocrKey=ocrKeyLoad()}
  }catch(e){}
  try{
   var ss=await FS.getDocs(FS.collection(DB,'sups'));
@@ -2783,10 +2786,21 @@ function invTaxedToggle(k){
 function setMonth(m){A.m=m;A.from=m+'-01';A.to=spEnd(m);A.doc=null;A.pv=false;
  if(A.sup)openStatement(A.sup,m,true);else rebuild()}
 function setNav(n){A.nav=n;A.pv=false;render()}
-/* مفتاح قراءة الفواتير — بيتخزن في acfg/main ومش بيتكتب في أي سجل */
-function ocrKeySave(v){var k=String(v||'').trim();if(!k){toast('اكتب المفتاح الأول');return}
- A.ocrKey=k;W('acfg/main',{ocrKey:k},true).then(function(){toast('اتحفظ مفتاح القراءة');render()},function(){toast('تعذّر حفظ المفتاح')})}
-function ocrKeyClear(){A.ocrKey='';W('acfg/main',{ocrKey:''},true).then(function(){toast('اتمسح المفتاح');render()},function(){toast('تعذّر مسح المفتاح')})}
+/* مفتاح قراءة الفواتير — على الجهاز ده بس (localStorage). مبيتبعتش للسيرفر ولا لأي جهاز تاني */
+var OCR_KEY_STORE='bz_ocrkey';
+function ocrKeyLoad(){try{return String(localStorage.getItem(OCR_KEY_STORE)||'')}catch(e){return''}}
+function ocrKeySave(v){
+ var k=String(v||'').trim();
+ if(!k){toast('اكتب المفتاح الأول');return}
+ try{localStorage.setItem(OCR_KEY_STORE,k)}catch(e){toast('تعذّر حفظ المفتاح على الجهاز');return}
+ A.ocrKey=k;
+ try{W('acfg/main',{ocrKey:FS.deleteField()},true)}catch(e){}
+ toast('اتحفظ المفتاح على الجهاز ده بس');render()}
+function ocrKeyClear(){
+ A.ocrKey='';
+ try{localStorage.removeItem(OCR_KEY_STORE)}catch(e){}
+ try{W('acfg/main',{ocrKey:FS.deleteField()},true)}catch(e){}
+ toast('اتمسح المفتاح من الجهاز');render()}
 function ocrModelSave(v){A.ocrModel=String(v||'').trim();W('acfg/main',{ocrModel:A.ocrModel},true).then(function(){toast('اتحفظ اسم النموذج')},function(){toast('تعذّر الحفظ')})}
 function ocrEngineSave(e){A.ocrEngine=(e==='local'?'local':'gemini');W('acfg/main',{ocrEngine:A.ocrEngine},true).then(function(){render()},function(){toast('تعذّر الحفظ')})}
 function coSave(v){A.co=String(v||'').trim()||'بشاير هايبر ماركت';W('acfg/main',{co:A.co},true).then(function(){toast('تم حفظ اسم الشركة')},function(){toast('تعذّر حفظ اسم الشركة')})}
@@ -6088,7 +6102,9 @@ function ocrCard(s) {
   if (o.st === 'done') {
     var S = ocrSummary(e), ST = ocrSumText(S), f = o.f || {};
     var nLow = Object.keys(f).filter(function (k) { return f[k] && !f[k].ok && f[k].c < 80 }).length;
-    h += '<div class="ocrsum ' + (ST.ok ? 'good' : 'bad') + '">' + esc(ST.txt) + '</div>';
+    var emptyRead = !Object.keys(f).length && !(o.rows || []).length;
+    if (emptyRead) h += '<div class="warnline">مفيش أرقام واضحة اتقرت من الصورة — جرّب صورة أوضح، أو أدخل الأرقام يدوي زي الأول.</div>';
+    else h += '<div class="ocrsum ' + (ST.ok ? 'good' : 'bad') + '">' + esc(ST.txt) + '</div>';
     if (o.warn && o.warn.length) h += '<div class="warnline">' + o.warn.map(esc).join('<br>') + '</div>';
     h += '<div class="hint">اتقرت بـ ' + (o.eng === 'gemini' ? ('Gemini (' + esc(ocrModel()) + ')') : 'القراءة المحلية (Tesseract)') + '.</div>';
     /* الحقول المقروءة */
