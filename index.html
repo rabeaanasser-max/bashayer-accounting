@@ -1162,10 +1162,18 @@ function spPeriod(sup,from,to){
   name:gn||s.name||'',code:s.code||'',phone:s.phone||'',cur:(bs[0]&&bs[0].cur)||'EGP',
   from:from,to:to,period:1,open:0,inv:[],ret:[],cds:[],pay:[],grn:[],
   claim:{no:'',date:''},dn:{no:'',date:''},sig:{acc:'',fin:'',at:''}};
+ var fm=String(from||'').slice(0,7),tm=String(to||'').slice(0,7);
  bs.forEach(function(b){
   ['inv','ret','cds','pay'].forEach(function(kind){
    (b[kind]||[]).forEach(function(e){
     var dt=spEntryDate(kind,e,b);
+    /* بند الخصم بيخص الشهر كله مش يوم معيّن: طول ما شهره جوّه الفترة بيتحسب،
+       حتى لو الفترة يوم واحد (فاتورة واحدة محددة) — عشان البند يظهر في المطالبة والإشعار */
+    if(kind=='cds'&&fm&&tm){
+     var em=String(dt||b.month||'').slice(0,7);
+     if(em<fm){pre+=spEntrySigned(kind,e);return}
+     if(em>tm)return;
+     out[kind].push(e);return}
     if(dt<from){pre+=spEntrySigned(kind,e);return}
     if(dt>to)return;
     out[kind].push(e)})})});
@@ -3395,7 +3403,8 @@ function cdTypeSet(k,v){
     var c=dcById(String(r.dc).split('#')[0]),arr=c?dcLines(c):null,L=cdRowLine(r);
     if(c&&arr&&L){
      L.name=t.t;L.unit='pct';L.val=t.pct;
-     dcSaveLines(c,arr).then(function(){cdRecalc(d,r,c,L)},function(){});
+     var pr3=null;try{pr3=dcSaveLines(c,arr)}catch(e){pr3=null}
+     cdRecalc(d,r,c,L);if(pr3&&pr3.then)pr3.then(function(){},function(){});
     }
    }else{
     var base=cdScopeDoc(d,r),tot=0;
@@ -3407,7 +3416,8 @@ function cdTypeSet(k,v){
  }else if(r.dc){
   var c2=dcById(String(r.dc).split('#')[0]),arr2=c2?dcLines(c2):null,L2=cdRowLine(r);
   if(c2&&arr2&&L2&&t&&t.pct>0){L2.unit='pct';L2.val=t.pct;
-   dcSaveLines(c2,arr2).then(function(){cdRecalc(d,r,c2,L2)},function(){})}
+   var pr4=null;try{pr4=dcSaveLines(c2,arr2)}catch(e){pr4=null}
+   cdRecalc(d,r,c2,L2);if(pr4&&pr4.then)pr4.then(function(){},function(){})}
  }
  saveBucketSoon(d);
  if(A.sup)A.view=spPeriod(A.sup,A.from,A.to);
@@ -4403,7 +4413,9 @@ function cdRowLine(x){
  var key=String((x&&x.dc)||''),cid=key.split('#')[0],lid=key.split('#')[1]||'';
  var c=dcById(cid);if(!c)return null;
  var arr=dcLines(c);
- return arr.filter(function(L){return L.id==lid})[0]||arr[0]||null}
+ var hit=arr.filter(function(L){return L.id==lid})[0];
+ /* لو البند المطلوب مش موجود في العقد، منعرضش بند تاني بالغلط (كان بيعرض نسبة أول بند) */
+ return hit||(lid?null:(arr[0]||null))}
 /* أساس البند اللي اتحسب عليه فعلاً (للعرض على المطالبة) */
 function cdRowBaseVal(x){
  if(!x||!x.dc)return 0;
@@ -4427,14 +4439,27 @@ function dcSaveLines(c,arr){
  var i=-1;for(var j=0;j<A.dc.length;j++)if(A.dc[j].id==c.id)i=j;
  if(i>-1)A.dc[i]=rec;else A.dc.push(rec);
  return W('dc/'+c.id,rec).then(function(){return rec})}
+/* حفظ العقد في الشبكة فشل: الرقم فضل على المطالبة، والمستخدم لازم يعرف */
+function dcSaveErr(pr){
+ if(pr&&pr.then)pr.then(function(){},function(e){
+  toast('الأرقام اتحدّثت على المطالبة، بس حفظ البند على العقد فشل'+((e&&e.code)?' ('+e.code+')':'')+' — جرّب تاني')})}
+/* تاريخ بند الخصم الجديد: جوّه الفترة اللي بيتعمل عليها الخصم (مش آخر الشهر) */
+function cdLineDate(d){
+ var m=String((d&&d.month)||A.m||'').slice(0,7),t=String(A.to||''),f=String(A.from||'');
+ if(t&&String(t).slice(0,7)==m)return t;
+ if(f&&String(f).slice(0,7)==m)return f;
+ return (d&&d.to)||spEnd(m)}
 /* + بند خصم من المطالبة: بيتضاف على المطالبة على طول، وبيتحفظ على عقد المورد في الخلفية */
 function cdAddLine(){
  var d=A.doc;
  if(!d&&A.sup){                       /* الشهر لسه ما اتحمّلش: نحمّله ونضيف */
   var mm=String((A.to||A.from||A.m)||A.m).slice(0,7);
-  openStatement(A.sup,mm,true);
-  setTimeout(function(){cdAddLine()},1200);
-  return}
+  if(!A.__cdWait){A.__cdWait=1;toast('بيتحمّل الشهر… السطر بيظهر حالًا');
+   openStatement(A.sup,mm,true);
+   setTimeout(function(){A.__cdWait=0;cdAddLine()},1200);
+   return}
+  A.__cdWait=0;                      /* الشبكة ما جابتش الشهر: بنعمل مستند الشهر محليًا ونضيف عليه */
+  d=spBlank(A.sup,mm);d.name=(spSup(A.sup)||{}).name||'';A.doc=d;A.m=mm;A.all[d.id]=d}
  if(!d||!d.sup){toast('اختار مورد الأول');return}
  var m=String(d.month||A.m).slice(0,7);
  var pick=cdPickContract(d.sup,m),c=pick.contract;
@@ -4443,25 +4468,24 @@ function cdAddLine(){
  L.kind='monthly';L.unit='amt';L.val=0;L.qty=1;L.cycle='m';L.apply='each';
  L.name='بند خصم جديد';L.src='من شاشة المطالبة';
  var arr=(pick.made?[]:dcLines(c)).concat([L]);
+ /* العقد بيتحدّث في الذاكرة الأول (قبل الرسم) عشان السطر يعرض نسبته هو مش نسبة أول بند في العقد */
+ var savedP=null;
+ try{savedP=dcSaveLines(c,arr)}catch(e){savedP=null}
  /* 1) السطر على المطالبة الأول — مش مستني الشبكة */
  d.cds=d.cds||[];
  var key=dcLineKey(c,L),has=0;
  d.cds.forEach(function(x){if(x.dc==key)has=1});
  if(!has)d.cds.push({k:spKey('c'),name:dcLineName(L,c),amt:0,tax:0,taxed:1,taxAuto:1,dc:key,auto:1,
-  line:L.id||'',kind:L.kind||'monthly',date:(d.to||spEnd(d.month)),cycle:dcCycleOf(L),apply:dcApplyOf(L),
+  line:L.id||'',kind:L.kind||'monthly',date:cdLineDate(d),cycle:dcCycleOf(L),apply:dcApplyOf(L),
   win:'',src:L.src||'',contract:c.name||'',scope:'all',invs:[]});
  try{dcApply(d)}catch(e){}
  saveBucketSoon(d);
  aud('إضافة بند على العقد من المطالبة',c.id,L.name,'قيمة 0 — '+(pick.made?'عقد جديد':'عقد موجود'));
  A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;
  render();
- /* 2) العقد بيتحفظ في الخلفية — لو فشل السطر بيفضل على المطالبة */
- var saved=false;
- try{
-  dcSaveLines(c,arr).then(function(){saved=true},function(e){
-   toast('البند اتضاف على المطالبة، بس حفظه على العقد فشل'+((e&&e.code)?' ('+e.code+')':'')+' — جرّب تاني')
-  })
- }catch(e){toast('البند اتضاف على المطالبة، بس حفظه على العقد فشل')}
+ /* 2) العقد بيتحفظ في الشبكة في الخلفية — لو فشل السطر بيفضل على المطالبة */
+ if(savedP&&savedP.then)savedP.then(function(){},function(e){
+  toast('البند اتضاف على المطالبة، بس حفظه على العقد فشل'+((e&&e.code)?' ('+e.code+')':'')+' — جرّب تاني')})
  toast(pick.made?'اتعمل عقد للمورد ده واتضاف عليه البند — اكتب قيمته':'البند اتضاف — اكتب قيمته')}
 /* تعديل بند من المطالبة بيكتب على العقد نفسه — مفيش نسختين */
 function cdLineSet(k,f,v){
@@ -4475,9 +4499,11 @@ function cdLineSet(k,f,v){
  if(!hit)return;
  if(f=='name')hit.name=String(v||'');
  if(f=='val'){hit.val=spn(v);hit.unit='amt'}
- dcSaveLines(c,arr).then(function(){
-  cdRecalc(d,r,c,hit);
-  aud('تعديل بند عقد من المطالبة',cid,dcLineName(hit,c),dcValText(hit))})}
+ var pr1=null;try{pr1=dcSaveLines(c,arr)}catch(e){pr1=null}
+ /* الرقم بيتحسب على المطالبة على طول، والحفظ على العقد بيكمل في الخلفية */
+ cdRecalc(d,r,c,hit);
+ aud('تعديل بند عقد من المطالبة',cid,dcLineName(hit,c),dcValText(hit));
+ dcSaveErr(pr1)}
 function cdLineSetPct(k,v){
  var fnd=spEntryFind('cds',k);if(!fnd)return;
  var d=fnd.doc,r=fnd.entry;
@@ -4489,9 +4515,10 @@ function cdLineSetPct(k,v){
  if(!hit)return;
  var p=spn(v);
  hit.unit='pct';hit.val=p;
- dcSaveLines(c,arr).then(function(){
-  cdRecalc(d,r,c,hit);
-  aud('تعديل نسبة بند عقد من المطالبة',cid,dcLineName(hit,c),'النسبة '+p+'%')})}
+ var pr2=null;try{pr2=dcSaveLines(c,arr)}catch(e){pr2=null}
+ cdRecalc(d,r,c,hit);
+ aud('تعديل نسبة بند عقد من المطالبة',cid,dcLineName(hit,c),'النسبة '+p+'%');
+ dcSaveErr(pr2)}
 function cdRecalc(d,r,c,L){
  var m0=String(d.month||A.m).slice(0,7);
  var w=dcLineWin(c,L,m0);
