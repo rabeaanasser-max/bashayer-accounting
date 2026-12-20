@@ -5,7 +5,7 @@
      فيظهر زرار صغير «في نسخة جديدة» — يفتحها في ثانية.
    - ملفات البرنامج الباقية: من الجهاز على طول وبتتحدث في الخلفية
    - لو أول مرة (مفيش نسخة محفوظة): بنجيب من النت */
-const V = 'v44c458f95a';
+const V = 'v7d133031e7';
 /* كاش مستقل لملفات فايربيز والخطوط: نسخها ثابتة ومش بتتغير، وبنحتفظ بيها حتى بعد تحديث البرنامج */
 const EXT = 'bashayer-ext-v1';
 const EXT_RE = /^https:\/\/(www\.gstatic\.com\/firebasejs\/|fonts\.googleapis\.com\/|fonts\.gstatic\.com\/)/;
@@ -84,12 +84,21 @@ self.addEventListener('fetch', function (e) {
   }
   if (u.origin !== self.location.origin) return;   /* أي حاجة تانية برّه السيرفر */
 
-  /* صفحات البرنامج: من الجهاز فورًا + تحديث في الخلفية */
+  /* صفحات البرنامج: الشبكة الأول (بمهلة) والكاش احتياطي */
   if (r.mode === 'navigate') {
     e.respondWith((async function () {
       const cached = await caches.match('./index.html', { ignoreSearch: true });
-      const netP = checkForUpdate();
-      if (cached) { e.waitUntil(netP); return cached; }
+      /* الشبكة الأول (بمهلة قصيرة) عشان النسخة الجديدة تظهر من غير ما يدوس حاجة، والكاش لو النت واقف أو بطيء */
+      if (cached) {
+        try {
+          const net = await Promise.race([
+            fetch(new Request('./index.html', { cache: 'no-cache', credentials: 'same-origin' })),
+            new Promise(function (_, rej) { setTimeout(function () { rej(new Error('slow')) }, 1500) })
+          ]);
+          if (net && net.ok) { save('./index.html', net.clone()); return net; }
+        } catch (_) { }
+        return cached;
+      }
       /* أول مرة: مفيش نسخة محفوظة */
       try {
         const res = await fetch(new Request(r.url, { cache: 'no-cache', credentials: 'same-origin' }));
