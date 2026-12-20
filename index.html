@@ -7040,15 +7040,15 @@ function ppFilterRows(L,f,acc){
  return out}
 function ppLedger(acc){
  var L=ppRows().filter(function(x){return x.acc==acc}),bal=0;
- /* قيود البنك بترتيب تاريخ الاستحقاق تصاعدي، واللي استحقاقه نفس اليوم
-    بترتيب صفوف كشف البنك اللي اترفع (عشان الترتيب يبقى ثابت مش عشوائي) */
+ /* قيود البنك بترتيب تاريخ البنك (تاريخ كشف البنك) تصاعدي، واللي تاريخه
+    نفس اليوم بترتيب صفوف كشف البنك اللي اترفع (عشان الترتيب يبقى ثابت مش عشوائي) */
  if(acc=='bank')L=L.slice().sort(function(a,b){
-  var da=a.due||'',db=b.due||'';
+  var da=a.date||'',db=b.date||'';
   if(da!=db){if(!da)return 1;if(!db)return -1;return da<db?-1:1}
   var ia=(a.idx==null||a.idx<0)?1e9:a.idx,ib=(b.idx==null||b.idx<0)?1e9:b.idx;
   if(ia!=ib)return ia-ib;
-  if((a.date||'')!=(b.date||''))return (a.date||'')<(b.date||'')?-1:1;
-  return (a.no||'')<(b.no||'')?-1:((a.no||'')>(b.no||'')?1:0)});
+  if((a.due||'')!=(b.due||''))return (a.due||'')<(b.due||'')?-1:1;
+  return (a.no||'')<(b.no||'')?-1:((b.no||'')<(a.no||'')?1:0)});
  L.forEach(function(x){bal=r2(bal+(x.dir=='credit'?spn(x.amount):-spn(x.amount)));x.bal=bal});
  return L}
 /* إجمالي كل حالة على حدة — على مستوى الشيك مش على مستوى الحركة */
