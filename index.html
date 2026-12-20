@@ -1670,11 +1670,11 @@ function ckRecHTML(rep,nameU,nameB){
   '<table class="sttbl"><thead><tr><th>شيكات في ملف التحصيل</th><th>اتحصل</th><th>لسه ما اتحصلش</th><th>فروقات</th><th>صفوف بنك مش متطابقة</th></tr></thead><tbody>'+
    '<tr><td class="n">'+t.nAll+' / '+q(t.all)+'</td><td class="n">'+t.nCollected+' / '+q(t.collected)+'</td>'+
    '<td class="n">'+t.nPending+' / '+q(t.pending)+'</td><td class="n">'+t.nDiff+'</td><td class="n">'+t.nBankOnly+' / '+q(t.bankOnly)+'</td></tr></tbody></table>'+
-  sec('شيكات اتحصلت في البنك',r1,['رقم الشيك','المستفيد','الاستحقاق','المبلغ','تاريخ التحصيل','مرجع البنك'],'مفيش',
+  sec('شيكات اتحصلت في البنك',r1,['رقم الشيك','المورد','الاستحقاق','المبلغ','تاريخ التحصيل','مرجع البنك'],'مفيش',
    '<tr class="tot"><td colspan="3" class="c">الإجمالي</td><td class="n b">'+q(t.collected)+'</td><td colspan="2"></td></tr>')+
-  sec('شيكات لسه ما اتحصلتش — فات استحقاقها',r2,['رقم الشيك','المستفيد','الاستحقاق','المبلغ','الحالة'],'مفيش','')+
-  sec('شيكات لسه ما اتحصلتش — لسه ما جاش وقتها',r2b,['رقم الشيك','المستفيد','الاستحقاق','المبلغ','الحالة'],'مفيش','')+
-  sec('فروقات',r3,['رقم الشيك','المستفيد','المبلغ عندنا','مبلغ البنك','الفرق','السبب'],'مفيش فروقات','')+
+  sec('شيكات لسه ما اتحصلتش — فات استحقاقها',r2,['رقم الشيك','المورد','الاستحقاق','المبلغ','الحالة'],'مفيش','')+
+  sec('شيكات لسه ما اتحصلتش — لسه ما جاش وقتها',r2b,['رقم الشيك','المورد','الاستحقاق','المبلغ','الحالة'],'مفيش','')+
+  sec('فروقات',r3,['رقم الشيك','المورد','المبلغ عندنا','مبلغ البنك','الفرق','السبب'],'مفيش فروقات','')+
   sec('صفوف في البنك مش عارف أطابقها',r4,['التاريخ','البيان','رقم المستند','مدين'],'مفيش','')+
   '<div class="stnote">المطابقة: نفس المبلغ (±قرشين) + رقم الشيك جوه رقم مستند البنك أو البيان. «لسه ما اتحصلش» = مفيش صف مطابق في البنك. الإجمالي في التقرير ده إجمالي ملف التحصيل.</div>'+
   '<table class="stsig"><tr>'+
@@ -6295,6 +6295,19 @@ function ckParseBank(rows){
    desc:g('desc'),ref:g('ref'),debit:r2(Math.abs(deb)),credit:r2(Math.abs(cre)),branch:g('branch')})}
  return{list:list,err:'',meta:meta}}
 /* ---------- المطابقة ---------- */
+/* رقم الشيك من رقم مستند البنك: 0010000 + رقم الشيك */
+function ckNoFromRef(s){
+ var d=ckDigits(s);
+ if(d.indexOf('0010000')===0&&d.length>7)return d.slice(7).replace(/^0+/,'');
+ return ''}
+function ckBankGroups(bank){
+ var g={};
+ (bank||[]).forEach(function(b,i){
+  var no=ckNoFromRef(b.ref);
+  if(!no){var m=ckDigits(b.desc).match(/\d{6,}/);if(m)no=m[0].replace(/^0+/,'')}
+  if(!no)return;
+  (g[no]=g[no]||[]).push(i)});
+ return g}
 function ckRefHas(ref,no){
  var rn=ckStrip0(ref),nn=ckStrip0(no);
  if(!rn||!nn)return false;
@@ -6303,33 +6316,46 @@ function ckMatch(under,bank,meta){
  var reg=(A.cheques||[]),byNo={};
  reg.forEach(function(c){var d=ckStrip0(c.no);if(d)(byNo[d]=byNo[d]||[]).push(c)});
  var today=ymd(new Date()),used={},work=[];
- (under||[]).forEach(function(u){work.push({u:u,st:'',b:null,note:''})});
+ (under||[]).forEach(function(u){work.push({u:u,st:'',b:null,note:'',moves:0})});
  var amtEq=function(b,u){return Math.abs(spn(b.debit)-spn(u.amount))<=0.02};
  var refHit=function(b,u){return ckRefHas(b.ref,u.no)||ckDigits(b.desc).indexOf(ckStrip0(u.no))>-1};
- /* 1) نفس المبلغ + نفس رقم الشيك */
+ var groups=ckBankGroups(bank);
+ work.forEach(function(w){
+  if(w.st)return;
+  var no=ckStrip0(w.u.no),idx=groups[no];
+  if(!idx||!idx.length)return;
+  var sum=0,last='',ref='',live=0;
+  idx.forEach(function(i){
+   if(used[i])return;
+   sum+=spn(bank[i].debit)||spn(bank[i].credit)||0;
+   if((bank[i].date||'')>last)last=bank[i].date||'';
+   if(!ref)ref=bank[i].ref||'';
+   live++});
+  if(!live)return;
+  idx.forEach(function(i){used[i]=1});
+  w.b={date:last,debit:r2(sum),ref:ref,desc:''};w.moves=live;
+  if(Math.abs(sum-spn(w.u.amount))<=0.02){w.st='collected'}
+  else{w.st='diff';w.note='فرق مبلغ'}});
  work.forEach(function(w){
   if(w.st)return;
   for(var i=0;i<(bank||[]).length;i++){
    if(used[i])continue;
-   if(amtEq(bank[i],w.u)&&refHit(bank[i],w.u)){used[i]=1;w.st='collected';w.b=bank[i];return}}});
- /* 2) نفس رقم الشيك بمبلغ مختلف */
+   if(amtEq(bank[i],w.u)&&refHit(bank[i],w.u)){used[i]=1;w.st='collected';w.b=bank[i];w.moves=1;return}}});
  work.forEach(function(w){
   if(w.st)return;
   for(var i=0;i<(bank||[]).length;i++){
    if(used[i])continue;
-   if(refHit(bank[i],w.u)){used[i]=1;w.st='diff';w.b=bank[i];w.note='مبلغ مختلف';return}}});
- /* 3) نفس المبلغ بمرجع مختلف */
+   if(refHit(bank[i],w.u)){used[i]=1;w.st='diff';w.b=bank[i];w.moves=1;w.note='مبلغ مختلف';return}}});
  work.forEach(function(w){
   if(w.st)return;
   for(var i=0;i<(bank||[]).length;i++){
    if(used[i])continue;
-   if(amtEq(bank[i],w.u)){used[i]=1;w.st='diff';w.b=bank[i];w.note='مرجع مختلف';return}}});
+   if(amtEq(bank[i],w.u)){used[i]=1;w.st='diff';w.b=bank[i];w.moves=1;w.note='مرجع مختلف';return}}});
  var rows=work.map(function(w){
-  var u=w.u,st=w.st;
-  if(!st)st=(u.due&&u.due>today)?'notDue':'overdue';
+  var u=w.u,st=w.st||'open';
   var rg=(byNo[ckStrip0(u.no)]||[])[0]||null;
-  return{no:u.no,name:u.name,due:u.due,entryDate:u.entryDate,amount:spn(u.amount),
-   status:st,note:w.note||'',
+  return{no:u.no,name:u.name,due:u.due,txDate:u.entryDate||'',amount:spn(u.amount),
+   status:st,note:w.note||'',moves:w.moves||0,
    bankDate:w.b?w.b.date:'',bankAmt:w.b?spn(w.b.debit):0,bankRef:w.b?(w.b.ref||''):'',
    regId:rg?rg.id:'',regStatus:rg?rg.status:''}});
  var bankOnly=[];
@@ -6339,21 +6365,21 @@ function ckMatch(under,bank,meta){
   if(/شيك|cheque/i.test(b.desc)||/^001\d{9,}$/.test(ckDigits(b.ref)))bankOnly.push(b)});
  var tot=function(arr,f){return r2(arr.reduce(function(s,x){return s+spn(f(x))},0))};
  var collected=rows.filter(function(r){return r.status=='collected'});
- var pending=rows.filter(function(r){return r.status=='overdue'||r.status=='notDue'});
+ var openRows=rows.filter(function(r){return r.status=='open'});
  var diff=rows.filter(function(r){return r.status=='diff'});
- return{rows:rows,collected:collected,pending:pending,diff:diff,bankOnly:bankOnly,meta:meta||{},
+ return{rows:rows,collected:collected,pending:openRows,diff:diff,bankOnly:bankOnly,meta:meta||{},
   totals:{all:tot(rows,function(r){return r.amount}),
    collected:tot(collected,function(r){return r.amount}),
-   pending:tot(pending,function(r){return r.amount}),
+   pending:tot(openRows,function(r){return r.amount}),
    diff:tot(diff,function(r){return r.amount}),
    bankOnly:tot(bankOnly,function(r){return r.debit}),
-   nAll:rows.length,nCollected:collected.length,nPending:pending.length,nDiff:diff.length,nBankOnly:bankOnly.length,
-   nOverdue:rows.filter(function(r){return r.status=='overdue'}).length,
-   nNotDue:rows.filter(function(r){return r.status=='notDue'}).length,
+   nAll:rows.length,nCollected:collected.length,nPending:openRows.length,nDiff:diff.length,nBankOnly:bankOnly.length,
+   nOverdue:rows.filter(function(r){return r.status=='open'&&r.due&&r.due<today}).length,
+   nNotDue:rows.filter(function(r){return r.status=='open'&&(!r.due||r.due>=today)}).length,
    notRegistered:rows.filter(function(r){return !r.regId}).length}}}
 /* ---------- الشاشة ---------- */
 function ckRTag(st){
- var M={collected:['اتحصل','ok'],pending:['لسه ما اتحصلش','warn'],overdue:['متأخر','bad'],notDue:['لسه ما جاش','mut'],diff:['فرق','warn']};
+ var M={collected:['متحصل','ok'],open:['مفتوح','warn'],diff:['فرق مبلغ','bad'],overdue:['مفتوح','warn'],notDue:['مفتوح','warn']};
  var x=M[st]||['—','mut'];
  return'<span class="tag t-'+x[1]+'">'+x[0]+'</span>'}
 function ckRCard(){
@@ -6369,28 +6395,37 @@ function ckRCard(){
    '<td class="mut">رصيد حالي</td><td class="n">'+esc(m.closing||'—')+'</td></tr></tbody></table></div>';
   head+='<div class="upgrid" style="margin-top:8px">'+
    upCellS('شيكات في ملف التحصيل',rep.totals.nAll+' · '+f2(rep.totals.all))+
-   upCellS('اتحصل',rep.totals.nCollected+' · '+f2(rep.totals.collected),1)+
-   upCellS('لسه ما اتحصلش',rep.totals.nPending+' · '+f2(rep.totals.pending),rep.totals.nPending?3:0)+
-   upCellS('متأخر',rep.totals.nOverdue,rep.totals.nOverdue?3:0)+
-   upCellS('لسه ما جاش',rep.totals.nNotDue)+
+   upCellS('متحصل',rep.totals.nCollected+' · '+f2(rep.totals.collected),1)+
+   upCellS('مفتوح',rep.totals.nPending+' · '+f2(rep.totals.pending),rep.totals.nPending?3:0)+
    upCellS('فروقات',rep.totals.nDiff,rep.totals.nDiff?3:0)+
-   upCellS('صفوف بنك مش متطابقة',rep.totals.nBankOnly)+
+   upCellS('تحصيل في البنك مش معروف مصدره',rep.totals.nBankOnly)+
    upCellS('مش مسجلين في سجل الشيكات',rep.totals.notRegistered)+
    '</div>'}
  var det='';
  if(rep){
-  var body=rep.rows.slice().sort(function(a,b){
-   var o={overdue:0,notDue:1,diff:2,collected:3};
+  var F=(A.ckrF||'all');
+  var pick=rep.rows.filter(function(x){
+   if(F=='collected')return x.status=='collected';
+   if(F=='open')return x.status=='open';
+   if(F=='diff')return x.status=='diff';
+   return true});
+  var body=pick.slice().sort(function(a,b){
+   var o={diff:0,open:1,collected:2};
    return (o[a.status]-o[b.status])||((a.due||'')<(b.due||'')?-1:1)}).map(function(x){
-   return'<tr><td>'+esc(x.no||'')+'</td><td>'+esc(x.name||'')+'</td><td dir="ltr">'+esc(x.due||'')+'</td>'+
-    '<td class="n">'+f2(x.amount)+'</td><td>'+ckRTag(x.status)+'</td>'+
+   return'<tr><td dir="ltr">'+esc(x.no||'')+'</td><td>'+esc(x.name||'')+'</td>'+
+    '<td dir="ltr">'+esc(x.txDate||'')+'</td>'+
+    '<td class="n">'+f2(x.amount)+'</td><td>'+ckRTag(x.status)+(x.note?' <span class="mut" style="font-size:11px">'+esc(x.note)+'</span>':'')+'</td>'+
     '<td dir="ltr">'+esc(x.bankDate||'')+'</td><td class="n">'+(x.bankAmt?f2(x.bankAmt):'')+'</td>'+
-    '<td dir="ltr">'+esc(x.bankRef||'')+'</td>'+
+    '<td dir="ltr">'+esc(x.bankRef||'')+(x.moves>1?' <span class="tag t-mut">'+x.moves+' حركات</span>':'')+'</td>'+
     '<td>'+(x.regId?(x.regStatus=='collected'?'<span class="tag t-ok">مسجل محصّل</span>':'<span class="tag t-mut">مسجل</span>'):'<span class="tag t-warn">مش مسجل</span>')+'</td></tr>'}).join('');
-  det='<div class="sc" style="margin-top:8px"><table class="spt"><thead><tr><th>رقم الشيك</th><th>المستفيد</th><th>الاستحقاق</th><th>المبلغ</th><th>الحالة</th><th>تاريخ التحصيل</th><th>مبلغ البنك</th><th>مرجع البنك</th><th>عندنا</th></tr></thead><tbody>'+
-   (body||'<tr><td colspan="9" class="mut">مفيش صفوف.</td></tr>')+'</tbody></table></div>';
+  var chip=function(k,t){return'<button class="sm'+(F==k?' pri':'')+'" onclick="ckrF(\''+k+'\')">'+t+'</button>'};
+  det='<div class="row" style="margin-top:8px;flex-wrap:wrap">'+chip('all','الكل ('+rep.totals.nAll+')')+
+   chip('collected','متحصل ('+rep.totals.nCollected+')')+chip('open','مفتوح ('+rep.totals.nPending+')')+
+   chip('diff','فروقات ('+rep.totals.nDiff+')')+'</div>'+
+   '<div class="sc" style="margin-top:6px"><table class="spt"><thead><tr><th>رقم الشيك</th><th>المورد</th><th>تاريخ المعاملة</th><th>المبلغ</th><th>الحالة</th><th>تاريخ التحصيل</th><th>مبلغ البنك</th><th>مرجع البنك</th><th>عندنا</th></tr></thead><tbody>'+
+   (body||'<tr><td colspan="9" class="mut">مفيش صفوف في الفلتر ده.</td></tr>')+'</tbody></table></div>';
   if(rep.bankOnly.length){
-   det+='<div class="hd" style="margin-top:10px">صفوف في البنك مش عارف أطابقها ('+rep.bankOnly.length+')</div>'+
+   det+='<div class="hd" style="margin-top:10px">تحصيل في البنك مش معروف مصدره — مفيش شيك بالرقم ده في تقرير التحصيل ('+rep.bankOnly.length+')</div>'+
     '<div class="sc"><table class="spt"><thead><tr><th>التاريخ</th><th>البيان</th><th>رقم المستند</th><th>مدين</th></tr></thead><tbody>'+
     rep.bankOnly.map(function(b){return'<tr><td dir="ltr">'+esc(b.date||'')+'</td><td>'+esc((b.desc||'').slice(0,70))+'</td><td dir="ltr">'+esc(b.ref||'')+'</td><td class="n">'+f2(b.debit)+'</td></tr>'}).join('')+
     '</tbody></table></div>'}}
@@ -6409,7 +6444,8 @@ function ckRCard(){
   (r.done?'<div class="hint" style="margin-top:6px">آخر مقاصة: اتحصّل '+r.done.n+' شيك بإجمالي '+f2(r.done.tot)+' — '+esc(r.done.at||'')+'</div>':'')+
   head+det+'</div>'}
 /* ---------- أوامر ---------- */
-function ckrReset(){A.ckr=ckRBlank();render()}
+function ckrF(v){A.ckrF=(v||'all');render()}
+function ckrReset(){A.ckr=ckRBlank();A.ckrF='all';render()}
 function ckrRead(){
  var u=document.getElementById('ckr_u'),b=document.getElementById('ckr_b');
  var fu=u&&u.files&&u.files[0],fb=b&&b.files&&b.files[0];
