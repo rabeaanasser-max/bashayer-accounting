@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v2120f6919e";
+var BUILD="v39f2636a69";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -2615,7 +2615,8 @@ function ckBankCard(){
   return'<tr class="'+ckStCls(c.status)+'"><td>'+esc(c.no||'')+'</td><td>'+(c.dir=='in'?'وارد':'صادر')+'</td><td>'+esc(c.supName||'')+'</td>'+
    '<td>'+esc(c.due||'')+'</td><td>'+esc(c.collectedAt||'')+'</td><td class="n">'+f2(c.amount)+'</td><td>'+ckLabel(c.status)+'</td></tr>'}).join('');
  var op=L.filter(function(c){return c.status=='open'}),col=L.filter(function(c){return c.status=='collected'}),ret=L.filter(function(c){return c.status=='returned'});
- return'<div class="card"><div class="hd">كشف شيكات تحت التحصيل</div>'+
+ return(typeof upLogHTML=='function'?upLogHTML('cku','الشيكات اللي تحت التحصيل'):'')+
+  '<div class="card"><div class="hd">كشف شيكات تحت التحصيل</div>'+
   '<div class="row"><label class="mut">الحساب البنكي</label><select onchange="A.ckB=this.value;render()">'+opts+'</select>'+
    '<span class="mut">الفلتر:</span>'+fb+
    '<button class="sm pri" onclick="printCkBank()">طباعة</button><button class="sm" onclick="pdfCk()">PDF</button><button class="sm" onclick="exportCk()">Excel</button></div>'+
@@ -2728,6 +2729,7 @@ async function loadData(){
   var cs=await FS.getDoc(FS.doc(DB,'acfg/main'));
   if(cs.exists()){var c=cs.data()||{};if(c.co)A.co=c.co;if(c.logo)A.logo=c.logo;A.retOrd=(c.retOrd=='before')?'before':'after';
    if(c.ocrModel)A.ocrModel=c.ocrModel;if(c.ocrEngine)A.ocrEngine=c.ocrEngine;
+   if(c.uplog&&typeof c.uplog=='object')A.uplog=c.uplog;
    /* أمان: أي مفتاح قديم اتكتب في الإعدادات المشتركة بيتشال فورًا */
    if(c.ocrKey!==undefined&&c.ocrKey!==null&&c.ocrKey!==''){A.ocrPurged=1;try{W('acfg/main',{ocrKey:FS.deleteField()},true)}catch(e){}}
    A.ocrKey=ocrKeyLoad()}
@@ -4044,6 +4046,30 @@ function upSum(){
    if(d.type=='ret')s.selRet+=spn(d.net);else s.selInv+=spn(d.net)}});
  s.net=r2(s.invTot-s.retTot);s.selTot=r2(s.selTot);s.selNet=r2(s.selInv-s.selRet);
  return s}
+/* ---------- سجل آخر رفع (فواتير / بنك / شيكات تحت التحصيل) ----------
+   بيتحفظ في acfg/main جوه خريطة uplog عشان يفضل بعد ما يقفل التطبيق ويفتحه. */
+function upLogRec(kind,file,rows,extra){
+ var r={file:String(file||''),rows:spn(rows),at:Date.now(),by:(A.name||A.uid||''),extra:String(extra||'')};
+ A.uplog=A.uplog||{};A.uplog[kind]=r;
+ try{W('acfg/main',{uplog:A.uplog},{merge:true}).then(null,function(){})}catch(e){}
+ return r}
+function upLogOf(kind){return ((A.uplog||{})[kind])||null}
+function upLogWhen(r){
+ if(!r||!r.at)return'';
+ var d=new Date(spn(r.at)),p2=function(n){return (n<10?'0':'')+n};
+ return p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+d.getFullYear()+' · '+p2(d.getHours())+':'+p2(d.getMinutes())}
+function upLogN(v){var n=Math.round(spn(v));return String(n).replace(/\B(?=(\d{3})+(?!\d))/g,',')}
+function upLogHTML(kind,label){
+ var r=upLogOf(kind);
+ return'<div class="card"><div class="hd">آخر رفع — '+esc(label||'')+'</div>'+
+  (r?('<div class="row" style="gap:16px;flex-wrap:wrap;align-items:baseline">'+
+   '<span class="mut">التاريخ: <b dir="ltr">'+esc(upLogWhen(r))+'</b></span>'+
+   '<span class="mut">الملف: <b>'+esc(r.file||'—')+'</b></span>'+
+   '<span class="mut">عدد الصفوف: <b>'+upLogN(r.rows)+'</b></span>'+
+   (r.extra?'<span class="mut">'+esc(r.extra)+'</span>':'')+
+   (r.by?'<span class="mut">اللي رفعه: '+esc(r.by)+'</span>':'')+'</div>')
+   :'<div class="hint">لسه مفيش ملف مرفوع من هنا على الجهاز/الحساب ده.</div>')+
+  '</div>'}
 function upView(){
  var u=A.up||(A.up=upBlank());
  var s=upSum();
@@ -4131,7 +4157,7 @@ function upView(){
   '<div class="card"><div class="hd">ملفات CSV / XLSX</div><div class="hint">لازم صف عناوين فيه: رقم المستند · التاريخ · المورد أو كود المورد · الإجمالي (أو اجمالي السطر مع كود الصنف والكمية والسعر).</div></div>'+
   '<div class="card"><div class="hd">ملاحظة</div><div class="hint">الفاتورة بتزود اللي على المورد، والمردود بيقلله. تعديل مستند مرفوع قبل كده بيستبدل القديم بنفس الرقم ويتسجل في سجل التدقيق.</div></div>'+
   '</aside>';
- return'<div class="shell">'+aside+'<main class="main">'+head+errCard+done+sum+prev+det+'</main></div>'}
+ return'<div class="shell">'+aside+'<main class="main">'+upLogHTML('inv','رفع الفواتير')+head+errCard+done+sum+prev+det+'</main></div>'}
 function upCellS(l,v,t){
  var c=t==1?' ok':t==3?' bad':t==2?' ok':'';
  return'<div class="upcell'+c+'"><div class="k">'+esc(l)+'</div><div class="v">'+esc(String(v))+'</div></div>'}
@@ -4353,6 +4379,7 @@ function upConfirm(){
    if(A.sup&&touched[A.sup])A.view=spPeriod(A.sup,A.from,A.to);
    out.sups=Object.keys(touched).map(function(id){var sp=spSup(id);return{id:id,name:sp.name||''}});
    u.busy=0;u.done=out;u.plan=[];u.sel={};u.docs=[];u.det='';
+   try{upLogRec('inv',u.name||'',out.saved,'فواتير '+out.inv+' · مردودات '+out.ret+' · إجمالي '+f2(out.tot))}catch(e){}
    render();
    aud('رفع فواتير','',u.name,(out.saved+' مستند · جديد '+out.inv+' فاتورة و '+out.ret+' مردود · معدّل '+out.upd+' · إجمالي '+f2(out.tot)));
    toast('تم رفع '+out.saved+' مستند'+(out.newSup?(' · اتعمل '+out.newSup+' مورد جديد: '+out.newNames.join('، ')):''));
@@ -8589,7 +8616,8 @@ function ckRCard(){
     '<div class="sc"><table class="spt"><thead><tr><th>التاريخ</th><th>البيان</th><th>رقم المستند</th><th>مدين</th></tr></thead><tbody>'+
     rep.bankOnly.map(function(b){return'<tr><td dir="ltr">'+esc(b.date||'')+'</td><td>'+esc((b.desc||'').slice(0,70))+'</td><td dir="ltr">'+esc(b.ref||'')+'</td><td class="n">'+f2(b.debit)+'</td></tr>'}).join('')+
     '</tbody></table></div>'}}
- return'<div class="card"><div class="hd">مقاصة الشيكات (تحت التحصيل ↔ البنك)</div>'+
+ return(typeof upLogHTML=='function'?upLogHTML('cku','ملف الشيكات تحت التحصيل')+upLogHTML('bank','ملف حساب البنك'):'')+
+  '<div class="card"><div class="hd">مقاصة الشيكات (تحت التحصيل ↔ البنك)</div>'+
   '<div class="row"><label class="mut">ملف الشيكات تحت التحصيل</label><input type="file" id="ckr_u" accept=".html,.htm,.csv,.txt,.xlsx,.xls" style="max-width:200px">'+
    (r.nameU?'<span class="mut">'+esc(r.nameU)+'</span>':'')+'</div>'+
   '<div class="row" style="margin-top:6px"><label class="mut">ملف حساب البنك</label><input type="file" id="ckr_b" accept=".html,.htm,.csv,.txt,.xlsx,.xls" style="max-width:200px">'+
@@ -8624,6 +8652,8 @@ function ckrRead(){
   if(B.err)r.errs.push('ملف البنك: '+B.err);
   r.under=U.list;r.bank=B.list;r.underMeta=U.meta;r.bankMeta=B.meta;
   r.nameU=fu.name;r.nameB=fb.name;
+  try{upLogRec('cku',fu.name,U.list.length,'شيكات تحت التحصيل')}catch(e){}
+  try{upLogRec('bank',fb.name,B.list.length,'حركات حساب البنك')}catch(e){}
   if(!U.list.length&&!B.list.length){r.errs.push('مفيش صفوف اتقرأت من الملفين');render();return}
   r.rep=ckMatch(r.under,r.bank,B.meta);
   ckStateLoad().then(function(){
