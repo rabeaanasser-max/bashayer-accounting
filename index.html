@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v3081772818";
+var BUILD="vc4320f1d0a";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -923,14 +923,27 @@ function cdTaxed(x){return !(x&&x.taxed===0)}
 function cdTax(x){return cdTaxed(x)?spn(x&&x.tax):0}
 /* الأساس والقيمة الفعليين لبند «فواتير محددة» — بيتحسبوا وقت العرض من الفواتير المعلّمة،
    مش من الرقم المخزّن، عشان الشاشة والمطالبة والإشعار يفضلوا على نفس الرقم مهما كان تاريخ السطر */
+/* حارس ضد الاستدعاء المتكرر: حساب أساس بند بيستدعي spCalc اللي بيستدعي cdLive تاني — بنقف عند 4 مستويات */
+var __cdlD=0;
 function cdLive(x){
+ if(__cdlD>3){var v0={amt:spn(x&&x.amt),base:spn(x&&x.base),tax:cdTaxed(x)?spn(x&&x.tax):0};v0.net=r2(v0.amt-v0.tax);return v0}
+ __cdlD++;
+ try{return cdLive0(x)}finally{__cdlD--}}
+function cdLive0(x){
  var o={amt:spn(x&&x.amt),base:spn(x&&x.base),tax:cdTaxed(x)?spn(x&&x.tax):0};
  try{
   if(!x||!x.dc)return o;
   var man=(x.manBase==null||x.manBase==='')?null:spn(x.manBase);
   var scoped=(typeof cdScopeSel==='function')&&cdScopeSel(x);
-  if(man==null&&!scoped)return o;
   var d=cdRowDoc(x);
+  if(man==null&&!scoped){
+   /* مفيش إعادة حساب — بس الضريبة جوه الخصم لازم تظهر صح هنا كمان */
+   var vr0=d?dnVatRate(d):14;
+   if(cdTaxed(x)){
+    if(x.taxAuto===0){o.tax=spn(x.tax)} else {o.tax=r2(o.amt*vr0/(100+vr0))}
+    o.net=r2(o.amt-o.tax)}else{o.tax=0;o.net=o.amt}
+   o.vatIn=1;
+   return o}
   if(!d)return o;
   var m0=String(d.month||A.m).slice(0,7);
   var c=dcById(String(x.dc).split('#')[0]),L=c?cdRowLine(x):null;
@@ -947,11 +960,15 @@ function cdLive(x){
    var fm=m0,tm=m0;
    if(c&&!fake){var w=dcLineWin(c,L,m0);fm=(w&&w.from)||m0;tm=(w&&w.to)||m0}
    var bd=(fm==tm)?d:dcAgg(d.sup,fm,tm);
-   bd=cdScopeDoc(bd,x);
+   bd=cdScopeDoc(bd,cdScopeKeys(bd,x));
    amt=dcValue(L,bd);base=dcBaseVal(L,bd);
   }
   o.amt=amt;o.base=base;
-  o.tax=cdTaxed(x)?r2(amt*dnVatRate(d)/100):0;
+  /* الضريبة جوه الخصم: قيمة البند هي الإجمالي شامل الضريبة (زي ورق المطالبة) */
+  var vr=dnVatRate(d);
+  o.tax=cdTaxed(x)?r2(amt*vr/(100+vr)):0;
+  o.net=r2(amt-o.tax);
+  o.vatIn=1;
   o.live=1;o.manual=(man!=null)?1:0;
  }catch(e){}
  return o}
@@ -966,14 +983,14 @@ function cdRowDoc(x){
   var d=cands[i];if(!d||!d.cds)continue;
   for(var j=0;j<d.cds.length;j++)if(d.cds[j]===x||d.cds[j].k===x.k)return d}
  return null}
-function cdTotal(x){var v=cdLive(x);return r2(v.amt+v.tax)}
+function cdTotal(x){var v=cdLive(x);return r2(v.amt)}
 /* نسبة الضريبة السارية على الفواتير (اللي عليها ضريبة) في المستند أو الفترة */
 function cdRate(d){
  var t=spCalc(d),ex=0,tax=0;
  (t.rows||[]).forEach(function(r){if(r.taxed&&r.tax>0){ex+=r.ex;tax+=r.tax}});
  if(!(ex>0.004))return 0;
  return tax/ex}
-function cdDefTax(d,amt){return r2(spn(amt)*dnVatRate(d)/100)}
+function cdDefTax(d,amt){var r=dnVatRate(d);return r2(spn(amt)*r/(100+r))}
 /* ---------- نوع بند الخصم: قائمة جاهزة بدل النص الحر ---------- */
 var CDTYPES=[
  {k:'instant', t:'خصم فوري على الفاتورة', pct:1},
@@ -1009,6 +1026,15 @@ function cdScopeTxt(x,d){
  (d&&d.inv||[]).forEach(function(r){if(keys.indexOf(r.k)>-1)nums.push(r.num||r.date||'')});
  return (nums.length?('فواتير '+nums.join(' · ')):('فواتير محددة ('+keys.length+')'))}
 /* مستند مصغّر فيه الفواتير المختارة بس — الأساس والحساب بيتبعوه */
+/* «فواتير محددة» ممكن تكون محفوظة بأرقام الفواتير مش بمفاتيحها — بنحوّلها على المستند */
+function cdScopeKeys(d,x){
+ if(!cdScopeSel(x))return x;
+ var rows=(d&&d.inv)||[];
+ var out=(cdInvsOf(x)||[]).map(function(v){
+  for(var i=0;i<rows.length;i++)if(rows[i].k===v)return v;
+  for(var j=0;j<rows.length;j++)if(String(rows[j].num)==String(v))return rows[j].k;
+  return null}).filter(function(v){return v});
+ return {scope:out.length?'sel':'all',invs:out}}
 function cdScopeDoc(d,x){
  if(!cdScopeSel(x))return d;
  var keys=cdInvsOf(x),o={};
@@ -1045,9 +1071,9 @@ function spCalc(d){
   var row={k:r.k,date:r.date||'',num:r.num||'',ex:ex,tax:tax,gross:gross,disc:disc,netd:netd,due:netd,ref:r.grnref||'',taxed:invTaxed(r)};
   t.ex+=ex;t.tax+=tax;t.gross+=gross;t.disc+=disc;t.netd+=netd;t.due+=netd;t.n++;t.rows.push(row)});
  t.retAll=(d.ret||[]).reduce(function(s,x){return s+spn(x.amt)},0);
- t.cdsVal=(d.cds||[]).reduce(function(s,x){return s+cdLive(x).amt},0);
+ t.cdsVal=(d.cds||[]).reduce(function(s,x){var v=cdLive(x);return s+(v.net==null?v.amt:v.net)},0);
  t.cdsTax=(d.cds||[]).reduce(function(s,x){return s+cdLive(x).tax},0);
- t.cds=(d.cds||[]).reduce(function(s,x){var v=cdLive(x);return s+v.amt+v.tax},0);
+ t.cds=(d.cds||[]).reduce(function(s,x){return s+cdLive(x).amt},0);
  t.vatRate=dnVatRate(d);t.whRate=dnWhRate(d);
  /* خصم المنبع بيتحسب على قيمة الخصم اللي عليها ضريبة، وبيترد للمورد (بيقلّل اللي عليه) */
  t.whBase=r2((d.cds||[]).reduce(function(s2,x){return s2+(cdTaxed(x)?cdLive(x).amt:0)},0));
@@ -1294,6 +1320,13 @@ function logoHTML(){
  if(A.logo)return'<img class="stlogo" src="'+A.logo+'" alt="">';
  return'<div class="stlogo ph">'+markGlyph()+'</div>'}
 /* سطر أساس حساب الخصومات التعاقدية — بلغة الواجهة */
+/* ملاحظة الطباعة: لو فيه بند «فواتير محددة» نوضّح إن أساسه فواتيره بس */
+function cdScopeNote(d){
+ var vat=(d&&d.cds||[]).some(function(x){return cdTaxed(x)&&cdLive(x).tax>0});
+ var vin=vat?'<div class="stnote">قيمة الخصم شامل ضريبة القيمة المضافة — الضريبة محسوبة جوّه الخصم.</div>':'';
+ var n=(d&&d.cds||[]).filter(function(x){return (typeof cdScopeSel==='function')&&cdScopeSel(x)}).length;
+ if(!n)return vin;
+ return'<div class="stnote">البنود اللي «يطبّق على» فواتير محددة محسوبة على إجمالي الفواتير المعلّمة بس قبل الضريبة، مش على إجمالي الشهر.</div>'}
 function basisLine(t){
  var en=isEN(),head=(en?'Contract discount basis: ':'أساس حساب الخصومات التعاقدية: ')+retOrdLong()+'. ';
  if(retOrd()=='after')return head+(en
@@ -1350,7 +1383,7 @@ function claimHTML(d){
   var bv=x.dc?cdRowBaseVal(x):0;
   return'<tr><td>'+esc(x.name||'')+(x.dc?'':' <span class="mut">(يدوي)</span>')+'</td>'+
   '<td class="n">'+(x.dc?q(bv):'—')+'</td>'+
-  '<td class="n">'+q(cdLive(x).amt)+'</td><td class="n">'+(cdTaxed(x)?(cdLive(x).tax?q(cdLive(x).tax):'0.00'):'بدون ضريبة')+'</td><td class="n b">'+q(cdTotal(x))+'</td>'+
+  '<td class="n">'+q(cdLive(x).net==null?cdLive(x).amt:cdLive(x).net)+'</td><td class="n">'+(cdTaxed(x)?(cdLive(x).tax?q(cdLive(x).tax):'0.00'):'بدون ضريبة')+'</td><td class="n b">'+q(cdTotal(x))+'</td>'+
   '<td class="c" style="font-size:11px">'+esc(cdScopeTxt(x,d))+'</td>'+
   '<td class="c" style="font-size:11px;min-width:78px">'+esc(cdTypeLabel(x)||'')+'</td></tr>'}).join('');
  var pays=(d.pay||[]).map(function(x){return'<tr><td class="c">'+esc(x.date||'')+'</td><td class="c">'+({transfer:'تحويل بنكي',cheque:'شيك',cash:'نقدي',other:'أخرى'})[x.method]+'</td><td class="c">'+esc(x.ref||'')+'</td><td class="n">'+q(x.amt)+'</td></tr>'}).join('');
@@ -1369,7 +1402,7 @@ function claimHTML(d){
   (cds?sec('خصومات تعاقدية')+
    '<table class="sttbl stcds"><thead><tr><th>بند الخصم</th><th>الأساس اللي<br>اتحسب عليه</th><th>القيمة قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th><th>يطبّق على</th><th>نوع الخصم</th></tr></thead><tbody>'+cds+
    '<tr class="tot"><td colspan="2">الإجمالي</td><td class="n">'+q(t.cdsVal)+'</td><td class="n">'+q(t.cdsTax)+'</td><td class="n b">'+q(t.cds)+'</td><td></td><td></td></tr></tbody></table>'+
-   '<div class="stnote" style="font-weight:700">'+esc(basisLine(t))+'</div>':'')+
+   '<div class="stnote" style="font-weight:700">'+esc(basisLine(t))+'</div>'+cdScopeNote(d):'')+
   sec('المدفوعات')+
   '<table class="sttbl"><thead><tr><th>التاريخ</th><th>الطريقة</th><th>رقم الشيك/التحويل</th><th>المبلغ</th></tr></thead><tbody>'+
    (pays||'<tr><td colspan="4" class="c">لا يوجد</td></tr>')+
@@ -1470,8 +1503,9 @@ function claimGroupHTML(g){
    '<td class="n">'+q(p.t.netd)+'</td><td class="n">'+q(p.t.retAll)+'</td><td class="n b">'+q(r2(p.t.netd-p.t.retAll))+'</td></tr>';
  });
  var cds=(g.cds||[]).map(function(x){
-  return'<tr><td>'+esc(x.name||'')+'</td><td class="n">'+(spn(x.base)>0?q(spn(x.base)):'—')+'</td>'+
-   '<td class="n">'+q(cdLive(x).amt)+'</td><td class="n">'+(cdTaxed(x)?(cdLive(x).tax?q(cdLive(x).tax):'0.00'):'بدون ضريبة')+'</td><td class="n b">'+q(cdTotal(x))+'</td>'+
+  var bx=x.dc?cdRowBaseVal(x):spn(x.base);
+  return'<tr><td>'+esc(x.name||'')+'</td><td class="n">'+(bx>0?q(bx):'—')+'</td>'+
+   '<td class="n">'+q(cdLive(x).net==null?cdLive(x).amt:cdLive(x).net)+'</td><td class="n">'+(cdTaxed(x)?(cdLive(x).tax?q(cdLive(x).tax):'0.00'):'بدون ضريبة')+'</td><td class="n b">'+q(cdTotal(x))+'</td>'+
   '<td class="c" style="font-size:11px">'+esc(cdScopeTxt(x,d))+'</td>'+
   '<td class="c" style="font-size:11px;min-width:78px">'+esc(cdTypeLabel(x)||'')+'</td></tr>'}).join('');
  var pays=(g.pay||[]).map(function(x){
@@ -1496,7 +1530,7 @@ function claimGroupHTML(g){
   (cds?sec('خصومات تعاقدية (مرة واحدة على إجمالي الشركة)')+
    '<table class="sttbl stcds"><thead><tr><th>بند الخصم</th><th>الأساس اللي<br>اتحسب عليه</th><th>القيمة قبل الضريبة</th><th>الضريبة</th><th>الإجمالي</th><th>يطبّق على</th><th>نوع الخصم</th></tr></thead><tbody>'+cds+
    '<tr class="tot"><td colspan="2">الإجمالي</td><td class="n">'+q(t.cdsVal)+'</td><td class="n">'+q(t.cdsTax)+'</td><td class="n b">'+q(t.cds)+'</td><td></td><td></td></tr></tbody></table>'+
-   '<div class="stnote" style="font-weight:700">'+esc(basisLine(t))+'</div>':'')+
+   '<div class="stnote" style="font-weight:700">'+esc(basisLine(t))+'</div>'+cdScopeNote(d):'')+
   sec('المدفوعات (كل القطاعات)')+
   '<table class="sttbl"><thead><tr><th>التاريخ</th><th>الطريقة</th><th>رقم الشيك/التحويل</th><th>المبلغ</th></tr></thead><tbody>'+
    (pays||'<tr><td colspan="4" class="c">لا يوجد</td></tr>')+
@@ -2012,7 +2046,7 @@ function shell(){
   return'<button class="tabb'+(A.nav==x[0]?' on':'')+'" onclick="setNav(\''+x[0]+'\')">'+ico(it[2])+'<span>'+x[1]+'</span></button>'}).join('')+
   '<button class="tabb'+(['dash','prep','mt','ck','pp'].indexOf(A.nav)>-1?' on':'')+'" onclick="navOpen(1)">'+ico('M5 12h.01M12 12h.01M19 12h.01')+'<span>المزيد</span></button>';
  var more=NAVL.filter(function(x){return['dash','prep','mt','ck','pp'].indexOf(x[0])>-1}).map(function(x){return navItem(x,'nv')}).join('');
- var view=(A.nav=='dash'?dashView():A.nav=='st'?stView():A.nav=='cl'?clView():A.nav=='dn'?dnView():A.nav=='grp'?grpView():A.nav=='prep'?prepView():A.nav=='creg'?claimRegView():A.nav=='up'?upView():A.nav=='dc'?dcView():A.nav=='mt'?mtView():A.nav=='ck'?ckView():A.nav=='usr'?usersView():A.nav=='rep'?repView():ppView());
+ var view=(A.nav=='dash'?dashView():A.nav=='st'?stView():A.nav=='cl'?clView():A.nav=='dn'?dnView():A.nav=='grp'?grpView():A.nav=='prep'?prepView():A.nav=='creg'?claimRegView():A.nav=='up'?upView():A.nav=='dc'?c2View():A.nav=='mt'?mtView():A.nav=='ck'?ckView():A.nav=='usr'?usersView():A.nav=='rep'?repView():ppView());
  return'<header class="appbar">'+
    '<button class="hamb" onclick="navOpen(1)" aria-label="القائمة">'+ico('M3 6h18M3 12h18M3 18h18')+'</button>'+
    '<button class="navtg" id="navtg" onclick="navToggle()" aria-pressed="'+(A.navOff?'true':'false')+'" title="إظهار/إخفاء القايمة" aria-label="إظهار/إخفاء القايمة">'+ico('M4 4h16v16H4zM10 4v16')+'</button>'+
@@ -2392,7 +2426,7 @@ function sections(d,t){
    :spTxt('cds',x.k,'name',x.name,225,'بند الخصم (يدوي)')+' <span class="tag t-mut">يدوي</span>';
   var live=x.dc?cdLive(x):null;
   var amtCell=x.dc
-   ?'<input class="spi" style="width:105px" value="'+esc(String(spn(live.amt)))+'" onchange="cdLineSet(\''+x.k+'\',\'val\',this.value)" title="القيمة قبل الضريبة على المطالبة — لو كتبتها بإيدك البند يبقى مبلغ ثابت">'
+   ?'<input class="spi" style="width:105px" value="'+esc(String(spn(live.amt)))+'" onchange="cdLineSet(\''+x.k+'\',\'val\',this.value)" title="قيمة الخصم شامل الضريبة — لو كتبتها بإيدك البند يبقى مبلغ ثابت">'
    :spInp('cds',x.k,'amt',x.amt,100);
   var taxCell='<td class="c"><input type="checkbox" '+(cdTaxed(x)?'checked':'')+' onchange="cdTaxToggle(\''+x.k+'\')" title="علّم السطر لو عليه ضريبة قيمة مضافة"></td>'+
    (x.dc?'<td>'+f2(live.tax)+'</td>':'<td>'+spInp('cds',x.k,'tax',cdTax(x),90)+'</td>');
@@ -2426,8 +2460,8 @@ function sections(d,t){
    baseCell+
    '<td>'+amtCell+'</td>'+
    taxCell+
-   '<td class="n b">'+f2(cdTotal(x))+'</td><td>'+act+'</td></tr>'}).join('');
- var cdsT='<div class="card"><div class="hd">4) الخصومات التعاقدية</div><div class="row">'+retOrdSwitch('retord-cds')+'<span class="hint">'+retOrdLong()+(isEN()?' — the basis shows next to each line.':' — والأساس ظاهر جنب كل بند.')+'</span></div><div class="sc"><table class="spt"><thead><tr><th>بند الخصم ونوعه</th><th>يطبّق على</th><th>النسبة %</th><th>الأساس اللي اتحسب عليه</th><th>القيمة قبل الضريبة</th><th>عليه ضريبة؟</th><th>الضريبة</th><th>الإجمالي</th><th></th></tr></thead><tbody>'+
+   '<td class="n b">'+f2(x.dc?(live.net==null?cdTotal(x):live.net):cdTotal(x))+'</td><td>'+act+'</td></tr>'}).join('');
+ var cdsT='<div class="card"><div class="hd">4) الخصومات التعاقدية</div><div class="row">'+retOrdSwitch('retord-cds')+'<span class="hint">'+retOrdLong()+(isEN()?' — the basis shows next to each line.':' — والأساس ظاهر جنب كل بند.')+'</span></div><div class="sc"><table class="spt"><thead><tr><th>بند الخصم ونوعه</th><th>يطبّق على</th><th>النسبة %</th><th>الأساس اللي اتحسب عليه</th><th>قيمة الخصم (شامل الضريبة)</th><th>عليه ضريبة؟</th><th>منها ضريبة</th><th>صافي الخصم</th><th></th></tr></thead><tbody>'+
   (cds||'<tr><td colspan="9" class="mut">مفيش خصومات. اكتب بس البنود اللي في العقد فعلاً.</td></tr>')+
   (cds?'<tr class="tot"><td colspan="4">الإجمالي</td><td class="n">'+f2(t.cdsVal)+'</td><td></td><td class="n">'+f2(t.cdsTax)+'</td><td class="n b">'+f2(t.cds)+'</td><td></td></tr>':'')+
   '</tbody></table></div><div class="row"><button class="sm pri" onclick="cdAddLine()">+ بند خصم على العقد</button><span class="hint">اكتب النسبة % والقيمة بتتحسب لوحدها على المطالبة، والاتنين بيروحوا على العقد على طول — وتقدر تكتب القيمة بإيدك لو البند مبلغ ثابت. الضريبة بتتحسب أوتوماتيك بنسبة ضريبة القيمة المضافة على الخصم ('+f2(dnVatRate(d))+'%)، وتقدر تعدّلها من تحت.</span>'+
@@ -4497,7 +4531,17 @@ function dcApply(d,silent){
    var w=dcLineWin(c,L,m0);
    if(!w||!w.close)return;          /* مش شهر قفل الدورة — البند بيتحسب مرة واحدة في آخر الدورة */
    var base=(w.from==m0&&w.to==m0)?d:dcAgg(d.sup,w.from,w.to);
-   base=cdScopeDoc(base,{scope:(d.cdsScope&&d.cdsScope[key])||'all',invs:(d.cdsInvs&&d.cdsInvs[key])||[]});
+   /* «يطبّق على» ممكن تكون محفوظة على مستند الشهر، وممكن على بند العقد نفسه — الاتنين بيتحسبوا */
+   var scK=(d.cdsScope&&d.cdsScope[key])||'',inK=(d.cdsInvs&&d.cdsInvs[key])||[];
+   if(!scK&&L.scope=='sel'&&(L.invs||[]).length){scK='sel';inK=L.invs}
+   if(scK=='sel'&&inK.length){                 /* البند ممكن يشاور على أرقام فواتير مش مفاتيح */
+    var okKeys={};(base.inv||[]).forEach(function(r){okKeys[r.k]=1});
+    inK=inK.map(function(v){
+     if(okKeys[v])return v;
+     var hit=(base.inv||[]).filter(function(r){return String(r.num)==String(v)})[0];
+     return hit?hit.k:v}).filter(function(v){return okKeys[v]});
+    if(!inK.length)scK='all'}
+   base=cdScopeDoc(base,{scope:scK||'all',invs:inK});
    if(!dcTargetOK(L,base))return;   /* الهدف ما اتحققش — البند ما يستحقش */
    var amt=dcValue(L,base);
    if(!(Math.abs(amt)>0.005))return;
@@ -4539,10 +4583,17 @@ function cdRowLine(x){
 /* أساس البند اللي اتحسب عليه فعلاً (للعرض على المطالبة) */
 function cdRowBaseVal(x){
  if(!x||!x.dc)return 0;
+ var man=(x.manBase==null||x.manBase==='')?null:spn(x.manBase);
+ if(man!=null)return man;
+ /* بند «فواتير محددة»: الأساس بيتحسب وقت العرض من الفواتير المعلّمة بس (قبل الضريبة) —
+    مش من الرقم المخزّن، عشان الشاشة والطباعة والمطالبة يبقوا على نفس الرقم */
+ if((typeof cdScopeSel==='function')&&cdScopeSel(x)){
+  try{var lv=cdLive(x);if(lv&&lv.live&&spn(lv.base)>0)return spn(lv.base)}catch(e){}
+ }
  if(spn(x.base)>0)return spn(x.base);
  var L=cdRowLine(x);if(!L)return 0;
  var fnd=(typeof spEntryFind=='function')?spEntryFind('cds',x.k):null;
- return fnd?dcBaseVal(L,fnd.doc):0}
+ return fnd?dcBaseVal(L,cdScopeDoc(fnd.doc,x)):0}
 /* عقد المورد الساري الشهر ده — ولو مفيش، بنعمل عقد سنة على المورد */
 function cdPickContract(sup,m){
  var hit=dcBySup(sup).filter(function(c){return dcStatus(c,m)=='active'})[0];
@@ -4799,6 +4850,12 @@ function dcLineStatus(c,L,d){
   var w=dcLineWin(c,L,m);
   if(w&&w.close){
    var base=(w.from==m&&w.to==m)?d:dcAgg(d.sup,w.from,w.to);
+   /* بند «فواتير محددة»: الأساس فواتيره بس (بالرقم أو بالمفتاح) */
+   if(L.scope=='sel'&&(L.invs||[]).length){
+    var okK={};(base.inv||[]).forEach(function(r){okK[r.k]=1});
+    var ks=(L.invs||[]).map(function(v){if(okK[v])return v;
+     var h=(base.inv||[]).filter(function(r){return String(r.num)==String(v)})[0];return h?h.k:v}).filter(function(v){return okK[v]});
+    base=cdScopeDoc(base,{scope:ks.length?'sel':'all',invs:ks})}
    var ok=dcTargetOK(L,base),v=ok?dcValue(L,base):0;
    if(res.base==null)res.base=dcBaseVal(L,base);
    if(res.met==null||!ok)res.met=ok;
@@ -5279,6 +5336,234 @@ function dcDel(id){
   if(A.dcf&&A.dcf.id==id)A.dcf=dcBlankForm();
   render();toast('تم الحذف');
   aud('حذف عقد خصم',c.sup,c.name||'')},function(){toast('تعذّر الحذف')})}
+
+/* ===== نظام العقود الجديد — 16 بند ثابت يمشي مع كل العقود =====
+   البند اللي بيتشيّل من العقد بيتشيّل من العقد ده بس؛ القائمة نفسها ثابتة لكل العقود.
+   العقد بيتحفظ وبيترحّل على «تقرير العقود» في تاب التقارير، وبنوده بتتطبق على المطالبة. */
+var DC16=[
+ {k:'inv',    n:'خصم على الفاتورة',              t:'pct', cyc:'m'},
+ {k:'month',  n:'خصم شهري',                      t:'pct', cyc:'m'},
+ {k:'space',  n:'خصم مساحات',                    t:'pct', cyc:'m', amtOk:1},
+ {k:'cheque', n:'خصم شيك',                       t:'pct', cyc:'m'},
+ {k:'quarter',n:'خصم ربع سنوي',                  t:'pct', cyc:'q', qtr:1},
+ {k:'year',   n:'خصم سنوي',                      t:'pct', cyc:'y'},
+ {k:'admin',  n:'رسوم إدارية',                   t:'amt', cyc:'y'},
+ {k:'coding', n:'رسوم تكويد',                    t:'amt', cyc:'y'},
+ {k:'branch', n:'افتتاح فرع جديد',               t:'amt', cyc:'y'},
+ {k:'birth',  n:'عيد ميلاد',                     t:'amt', cyc:'y'},
+ {k:'fest',   n:'مهرجانات',                      t:'amt', cyc:'y',
+  subs:['عيد الأم','عودة المدارس','دخول المدارس','رمضان','عيد أضحى']},
+ {k:'fridge', n:'إيجار ثلاجة / جندولة',          t:'amt', cyc:'m'},
+ {k:'shelf',  n:'فلور / رف / استاند عرض',        t:'amt', cyc:'m'},
+ {k:'mag',    n:'مجلة شهرية (صفحة / نصف / ربع)', t:'amt', cyc:'m',
+  opts:[['full','صفحة كاملة'],['half','نصف صفحة'],['quarter','ربع صفحة']]},
+ {k:'magpic', n:'مجلة شهرية (صورة)',             t:'amt', cyc:'m', qty:1},
+ {k:'newitem',n:'رسوم صنف جديد',                 t:'amt', cyc:'y', qty:1}
+];
+var DC16_Q=['الأول','الثاني','الثالث','الرابع'];
+function dc16def(k){for(var i=0;i<DC16.length;i++)if(DC16[i].k==k)return DC16[i];return null}
+/* ربع السنة: بيتحسب من سنة العقد (أو سنة الشهر الحالي لو العقد مش محدد) */
+function c2Quarter(c,q){
+ var y=String((c&&c.from)||'').slice(0,4);if(!/^\d{4}$/.test(y))y=String(A.m||'').slice(0,4);
+ if(!/^\d{4}$/.test(y))y=String(new Date().getFullYear());
+ q=(q>=1&&q<=4)?q:1;
+ var m1=(q-1)*3+1,m2=m1+2;
+ return{from:y+'-'+pad(m1)+'-01',to:spEnd(y+'-'+pad(m2)),y:y,q:q,
+  label:'الربع '+DC16_Q[q-1]+' '+y}}
+/* حالة العقد الجديد */
+function c2Blank(sup){
+ var items={};DC16.forEach(function(D){items[D.k]={on:1,mode:D.t=='amt'?'amt':'pct',pct:0,amt:0,qty:1,q:1,scope:'all',invNums:'',opt:(D.opts?D.opts[0][0]:''),sub:{}}});
+ return{id:'',sup:sup||'',supName:spSup(sup||'').name||'',name:'',from:'',to:'',active:1,src:'',clause:'',note:'',
+  items:items}}
+function c2Norm(x){
+ var c={};for(var k in x)c[k]=x[k];
+ c.items=c.items||{};
+ DC16.forEach(function(D){
+  var v=c.items[D.k]||{};
+  var d={on:(v.on==0?0:1),mode:(v.mode=='amt'?'amt':'pct'),pct:spn(v.pct),amt:spn(v.amt),qty:(spn(v.qty)||1),
+   q:(v.q>=1&&v.q<=4)?v.q:1,scope:(v.scope=='sel'?'sel':'all'),invNums:String(v.invNums||''),
+   opt:(v.opt||(D.opts?D.opts[0][0]:'')),sub:{}};
+  (D.subs||[]).forEach(function(s){d.sub[s]=spn((v.sub||{})[s])});
+  c.items[D.k]=d});
+ return c}
+function c2From(c){
+ var x={id:c.id,sup:c.sup,supName:c.supName||spSup(c.sup).name||'',name:c.name||'',from:c.from||'',to:c.to||'',
+  active:c.active===0?0:1,src:c.src||'',clause:c.clause||'',note:c.note||'',items:{}};
+ DC16.forEach(function(D){
+  var r={on:0,mode:D.t=='amt'?'amt':'pct',pct:0,amt:0,qty:1,q:1,scope:'all',invNums:'',opt:(D.opts?D.opts[0][0]:''),sub:{}};
+  dcLines(c).forEach(function(L){
+   var hit=(L.id==D.k)||(String(L.id||'').indexOf(D.k)===0);
+   if(!hit)return;
+   r.on=1;
+   if(D.k=='fest'){var nm=String(L.name||'').replace('مهرجانات — ','');r.sub[nm]=spn(L.val);return}
+   if(L.unit=='amt'){r.mode='amt';r.amt=spn(L.val);r.qty=spn(L.qty)||1}
+   else{r.mode='pct';r.pct=spn(L.val);r.scope=(L.scope=='sel'?'sel':'all');r.invNums=(L.invs||[]).join('، ')}
+   if(D.qtr&&L.from)r.q=Math.min(4,Math.max(1,Math.floor((+String(L.from).slice(5,7)-1)/3)+1))});
+  x.items[D.k]=r});
+ return x}
+/* بنود العقد → بنود المحرك (نفس السطور اللي المطالبة والتقرير بيقروا منها) */
+function c2Lines(c){
+ c=c2Norm(c);
+ var out=[],y=c.from||((A.m||'')+'-01'),ye=c.to||spEnd(String(A.m||'').slice(0,7));
+ DC16.forEach(function(D){
+  var x=c.items[D.k];if(!x||!x.on)return;
+  var nm=D.n;
+  if(D.k=='fest'){
+   (D.subs||[]).forEach(function(s,i){
+    var v=spn(x.sub[s]);if(!(v>0))return;
+    out.push({id:'fest'+(i+1),kind:'annual',name:'مهرجانات — '+s,unit:'amt',val:v,qty:1,base:'gross',
+     cycle:'y',apply:'once',from:y,to:ye,scope:'all',invs:[],src:c.src||'',clause:'',note:'',cap:0,target:0})});
+   return}
+  var L={id:D.k,kind:(D.cyc=='q'?'quarterly':(D.cyc=='y'?'annual':'monthly')),name:nm,
+   unit:'pct',val:0,base:'gross',cycle:D.cyc,apply:(D.cyc=='m'?'each':'once'),
+   from:'',to:'',src:c.src||'',clause:'',note:'',qty:1,cap:0,target:0,scope:'all',invs:[]};
+  if(D.k=='mag'&&x.opt){var lb='';D.opts.forEach(function(o){if(o[0]==x.opt)lb=o[1]});
+   if(lb)L.name=nm+' — '+lb}
+  if(D.t=='amt'||(D.amtOk&&x.mode=='amt')){
+   L.unit='amt';L.val=spn(x.amt);L.qty=(D.qty?(spn(x.qty)||1):1);
+   if(D.qty&&L.qty!=1)L.name=nm+' — '+L.qty+' × '+f2(spn(x.amt));
+  }else{
+   L.val=spn(x.pct);
+   if(x.scope=='sel'&&String(x.invNums||'').trim()){
+    L.scope='sel';L.invs=String(x.invNums).split(/[،,\s]+/).filter(function(s){return s})}
+  }
+  if(D.qtr){var w=c2Quarter(c,x.q);L.from=w.from;L.to=w.to;L.name=nm+' — '+DC16_Q[x.q-1]}
+  else if(D.cyc=='y'){L.from=y;L.to=ye}
+  out.push(L)});
+ return out}
+/* واجهة البحث عن مورد + العقد */
+function c2Set(f,v){A.c2=A.c2||{};A.c2[f]=v;render()}
+function c2SetItem(k,f,v,noRender){
+ A.c2=c2Norm(A.c2);
+ var it=A.c2.items[k]||{};
+ it[f]=(f=='on')?(v?1:0):v;
+ A.c2.items[k]=it;
+ if(!noRender)render()}
+function c2SetSub(k,s,v){A.c2=c2Norm(A.c2);A.c2.items[k].sub[s]=spn(v);render()}
+function c2Sug(){
+ var q=upNorm(A.c2q||'');
+ if(!q||A.c2)return'';
+ var L=(A.sups||[]).filter(function(s){
+  return upNorm(s.name||'').indexOf(q)>-1||upNorm(s.code||'').indexOf(q)>-1}).slice(0,8);
+ if(!L.length)return'<div class="cregsug"><div class="sug mut">مفيش مورد بالاسم ده</div></div>';
+ return'<div class="cregsug">'+L.map(function(s){
+  return'<button class="sug" onclick="c2Pick(\''+esc(s.id)+'\')">'+esc(s.name||'')+
+   (s.code?' <span class="mut">'+esc(s.code)+'</span>':'')+'</button>'}).join('')+'</div>'}
+function c2Q(v){A.c2q=v;clearTimeout(c2Q.t);c2Q.t=setTimeout(function(){render()},180)}
+function c2Pick(id){A.c2=c2Blank(id);A.c2q=spSup(id).name||'';render()}
+function c2New(){A.c2=c2Blank(A.c2?A.c2.sup:'');render()}
+function c2Close(){A.c2=null;A.c2q='';render()}
+function c2Edit(id){var c=dcById(id);if(!c){toast('العقد مش موجود');return}A.c2=c2From(c);A.c2q=spSup(c.sup).name||'';A.nav='dc';render()}
+function c2Save(){
+ var c=c2Norm(A.c2);
+ if(!c.sup){toast('اختار المورد الأول');return}
+ var lines=c2Lines(c);
+ if(!lines.length){toast('مفيش بند متضمّن في العقد');return}
+ var id=c.id||('dc'+Date.now().toString(36));
+ var rec={id:id,sup:c.sup,supName:spSup(c.sup).name||'',
+  name:String(c.name||'').trim()||('عقد خصم '+(spSup(c.sup).name||'')),
+  from:c.from||'',to:c.to||'',active:c.active===0?0:1,
+  src:String(c.src||'').trim(),clause:String(c.clause||'').trim(),note:String(c.note||'').trim(),
+  items:c.items,lines:lines,updatedAt:Date.now(),by:A.uid};
+ W('dc/'+id,rec).then(function(){
+  var i=-1;for(var z=0;z<A.dc.length;z++)if(A.dc[z].id==id)i=z;
+  if(i>-1)A.dc[i]=rec;else A.dc.push(rec);
+  aud(c.id?'تعديل عقد خصم':'إضافة عقد خصم',c.sup,rec.name,lines.length+' بند');
+  A.c2=c2Norm(rec);A.c2.id=id;
+  if(A.doc&&A.doc.sup==c.sup){var n=dcApply(A.doc);if(n)saveBucketSoon(A.doc)}
+  render();toast(c.id?'تم تعديل العقد':'تم حفظ العقد — ظهر في تقرير العقود');
+ },function(e){toast('تعذّر الحفظ'+((e&&e.code)?' ('+e.code+')':''))})}
+function c2Del(){
+ var c=A.c2&&A.c2.id?dcById(A.c2.id):null;if(!c){toast('العقد مش محفوظ');return}
+ if(!confirm('حذف العقد «'+(c.name||'')+'» نهائي؟'))return;
+ DEL('dc/'+c.id).then(function(){
+  A.dc=A.dc.filter(function(x){return x.id!=c.id});
+  A.c2=null;A.c2q='';render();toast('تم الحذف');aud('حذف عقد خصم',c.sup,c.name||'')},function(){toast('تعذّر الحذف')})}
+/* خانات البند */
+function c2Field(k,f,ph,w){
+ return'<input class="spi n" style="width:'+(w||90)+'px" dir="ltr" placeholder="'+(ph||'')+'" value="'+esc(String(A.c2.items[k][f]||''))+'" onchange="c2SetItem(\''+k+'\',\''+f+'\',this.value)">'}
+function c2ItemRow(D){
+ var x=A.c2.items[D.k],on=x.on?1:0;
+ var body='';
+ if(!on){body='<span class="mut" style="font-size:12px">مش في العقد ده</span>'}
+ else if(D.k=='fest'){
+  body=(D.subs||[]).map(function(s){
+   return'<span style="display:inline-flex;align-items:center;gap:5px;margin:0 0 6px 10px">'+
+    '<span class="mut" style="font-size:12px">'+esc(s)+'</span>'+
+    '<input class="spi n" style="width:95px" dir="ltr" value="'+esc(String(x.sub[s]||''))+'" onchange="c2SetSub(\'fest\',\''+esc(s)+'\',this.value)"></span>'}).join('')
+ }else if(D.t=='amt'||(D.amtOk&&x.mode=='amt')){
+  body='<span style="display:inline-flex;align-items:center;gap:6px">'+
+   (D.qty?'<span class="mut" style="font-size:12px">العدد</span>'+c2Field(D.k,'qty','1',70)+'<span class="mut">×</span>':'')+
+   '<span class="mut" style="font-size:12px">القيمة</span>'+c2Field(D.k,'amt','0',110)+'<span class="mut">ج</span>'+
+   (D.qty?'<span class="tag t-ok">الإجمالي '+f2((spn(x.qty)||1)*spn(x.amt))+'</span>':'')+
+   '</span>'+
+   (D.opts?' <select class="spi" style="width:150px" onchange="c2SetItem(\''+D.k+'\',\'opt\',this.value)">'+
+     D.opts.map(function(o){return'<option value="'+o[0]+'"'+(x.opt==o[0]?' selected':'')+'>'+esc(o[1])+'</option>'}).join('')+'</select>':'')
+ }else{
+  body='<span style="display:inline-flex;align-items:center;gap:6px">'+
+   '<span class="mut" style="font-size:12px">النسبة</span>'+c2Field(D.k,'pct','%',80)+'<span class="mut">%</span>'+
+   '<span class="mut" style="font-size:12px">على</span>'+
+   '<select class="spi" style="width:135px" onchange="c2SetItem(\''+D.k+'\',\'scope\',this.value)">'+
+    '<option value="all"'+(x.scope!='sel'?' selected':'')+'>كل الفواتير</option>'+
+    '<option value="sel"'+(x.scope=='sel'?' selected':'')+'>فاتورة محددة</option></select>'+
+   (x.scope=='sel'?'<input class="spi" style="width:170px" placeholder="رقم الفاتورة (أو أكتر)" value="'+esc(x.invNums||'')+'" onchange="c2SetItem(\''+D.k+'\',\'invNums\',this.value)">':'')+
+   (D.amtOk?'<button class="sm" onclick="c2SetItem(\''+D.k+'\',\'mode\',\'amt\')">مبلغ بدل النسبة</button>':'')+
+   '</span>'}
+ if(D.amtOk&&x.mode=='amt'){
+  body='<span style="display:inline-flex;align-items:center;gap:6px"><span class="mut" style="font-size:12px">مبلغ</span>'+
+   c2Field(D.k,'amt','0',110)+'<span class="mut">ج</span>'+
+   '<button class="sm" onclick="c2SetItem(\''+D.k+'\',\'mode\',\'pct\')">نسبة بدل المبلغ</button></span>'}
+ if(D.qtr){
+  var w=c2Quarter(A.c2,x.q);
+  body+='<div style="margin-top:6px"><span class="mut" style="font-size:12px">الربع</span> '+
+   '<select class="spi" style="width:120px" onchange="c2SetItem(\''+D.k+'\',\'q\',this.value)">'+
+   DC16_Q.map(function(t,i){return'<option value="'+(i+1)+'"'+(x.q==i+1?' selected':'')+'>'+t+'</option>'}).join('')+'</select>'+
+   ' <span class="tag">'+esc(w.from)+' → '+esc(w.to)+'</span>'+
+   ' <span class="hint">النظام بيجيب مسحوبات الربع ده لوحده.</span></div>'}
+ return'<tr'+(on?'':' style="opacity:.55"')+'><td class="c"><input type="checkbox" '+(on?'checked':'')+
+  ' onchange="c2SetItem(\''+D.k+'\',\'on\',this.checked?1:0)" title="شيل العلامة لو البند مش في العقد ده"></td>'+
+  '<td>'+esc(D.n)+'</td><td>'+body+'</td></tr>'}
+function c2View(){
+ var sup=A.c2?spSup(A.c2.sup):null;
+ var list=dcAll().slice().sort(function(a,b){return String(b.updatedAt||0)-String(a.updatedAt||0)});
+ var rows=list.map(function(c){
+  var s=spSup(c.sup);
+  return'<tr><td>'+esc(s.name||'—')+'</td><td>'+esc(c.name||'—')+'</td>'+
+   '<td class="c" dir="ltr">'+esc((c.from||'—')+' → '+(c.to||'—'))+'</td>'+
+   '<td class="c">'+dcStatusTag(dcStatus(c,A.m))+'</td><td class="n">'+dcLines(c).length+'</td>'+
+   '<td class="c"><button class="sm" onclick="c2Edit(\''+esc(c.id)+'\')">فتح/تعديل</button></td></tr>'}).join('');
+ var form='';
+ if(A.c2){
+  A.c2=c2Norm(A.c2);
+  form='<div class="card"><div class="hd">'+(A.c2.id?'عقد: '+esc(A.c2.name||''):'عقد جديد — '+esc(sup?sup.name:''))+
+    '<span style="margin-inline-start:auto"></span>'+
+    '<button class="sm pri" onclick="c2Save()">حفظ العقد</button>'+
+    (A.c2.id?'<button class="sm" onclick="printDcSheet(\''+esc(A.c2.id)+'\')">طباعة العقد</button><button class="sm no" onclick="c2Del()">حذف</button>':'')+
+    '<button class="sm" onclick="c2Close()">إلغاء</button></div>'+
+   '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">'+
+    '<div><label class="mut" style="display:block;font-size:12px">المورد</label><b>'+esc(sup?sup.name:'')+'</b></div>'+
+    '<div><label class="mut" style="display:block;font-size:12px">اسم العقد</label>'+
+     '<input class="spi" style="width:260px" placeholder="مثال: عقد كيدزكو التجاري 2026" value="'+esc(A.c2.name||'')+'" onchange="c2Set(\'name\',this.value)"></div>'+
+    '<div><label class="mut" style="display:block;font-size:12px">من</label><input class="spi" type="date" style="width:150px" value="'+esc(A.c2.from||'')+'" onchange="c2Set(\'from\',this.value)"></div>'+
+    '<div><label class="mut" style="display:block;font-size:12px">إلى</label><input class="spi" type="date" style="width:150px" value="'+esc(A.c2.to||'')+'" onchange="c2Set(\'to\',this.value)"></div>'+
+    '<div><label class="mut" style="display:block;font-size:12px">المرجع</label><input class="spi" style="width:170px" placeholder="رقم/تاريخ العقد الورقي" value="'+esc(A.c2.src||'')+'" onchange="c2Set(\'src\',this.value)"></div>'+
+    '<label style="display:inline-flex;align-items:center;gap:6px;margin-bottom:8px"><input type="checkbox" '+(A.c2.active?'checked':'')+' onchange="c2Set(\'active\',this.checked?1:0)"> ساري</label>'+
+   '</div>'+
+   '<div class="hint" style="margin-top:8px">القائمة دي ثابتة لكل العقود — شيل علامة أي بند مش داخل في العقد ده، واكتب نسبته أو مبلغه. البنود اللي بمبلغ بتتحسب في الشهر اللي بتتقفل فيه دورتها (شهري / آخر شهر في الربع / آخر شهر في السنة).</div>'+
+   '<div class="sc" style="margin-top:10px"><table class="spt sptw"><thead><tr><th class="c">في العقد</th><th>البند</th><th>التفاصيل</th></tr></thead><tbody>'+
+    DC16.map(c2ItemRow).join('')+'</tbody></table></div></div>'}
+ return'<div class="shell" style="display:block"><main class="main">'+
+  '<div class="bar"><div class="ttl">عقود الخصم على الموردين</div><div class="acts"><span class="mut">الشهر: <span dir="ltr">'+esc(A.m)+'</span></span></div></div>'+
+  '<div class="card"><div class="hd">اختار المورد وابدأ عقد</div>'+
+   '<div style="position:relative;max-width:460px">'+
+    '<input id="c2q" class="spi" style="width:100%" autocomplete="off" placeholder="اكتب اسم المورد أو الكود — يظهر المورد وتختاره" value="'+esc(A.c2q||'')+'" oninput="c2Q(this.value)">'+
+    c2Sug()+'</div>'+
+   '<div class="hint" style="margin-top:6px">أول ما تختار المورد يفتح «عقد جديد» ليه، والبنود الـ16 جاهزة — تكتب النسب والمبالغ وتحفظ.</div></div>'+
+  form+
+  '<div class="card"><div class="hd">العقود المحفوظة ('+list.length+')</div><div class="sc"><table class="spt">'+
+   '<thead><tr><th>المورد</th><th>العقد</th><th class="c">الفترة</th><th class="c">الحالة</th><th class="n">بنود</th><th></th></tr></thead><tbody>'+
+   (rows||'<tr><td colspan="6" class="mut">مفيش عقود لسه.</td></tr>')+'</tbody></table></div></div>'+
+  '</main></div>'}
 
 /* ===== بشاير هايبر ماركت — تحضير مطالبات الموردين (جدول مواعيد استلام المطالبات) ===== */
 function prepAll(){return A.prep||(A.prep=[])}
@@ -6048,6 +6333,7 @@ function repConView(){
     '<td>'+esc(dcKindLabel(x.kind))+'</td>'+
     '<td class="n b" dir="ltr">'+esc(dcValText(x))+'</td>'+
     '<td>'+esc(dcBaseLabel(x))+'</td>'+
+    '<td class="c">'+esc((x.scope=='sel'&&(x.invs||[]).length)?('فواتير '+(x.invs||[]).join('، ')):'كل الفواتير')+'</td>'+
     '<td>'+esc(dcCycleText(x))+'</td>'+
     '<td class="c" dir="ltr" style="white-space:nowrap">'+esc((x.from||c.from||'—')+' → '+(x.to||c.to||'—'))+'</td>'+
     '<td class="n">'+(q?(q.f=='due'?f2(q.amt):'—'):'—')+(q&&q.f!='due'?'<div class="hint">'+esc(q.t)+'</div>':'')+'</td></tr>'}).join('');
@@ -6055,12 +6341,12 @@ function repConView(){
     ' <span class="tag t-ok">'+esc(conYearLabel(c))+'</span> '+dcStatusTag(r.st)+
     (r.md?'<span class="mut" style="font-size:12px">مستحق الشهر: <b>'+f2(r.due)+'</b></span>':'')+
     '<span style="margin-inline-start:auto"></span>'+
-    '<button class="sm" onclick="A.dcsheet=\''+esc(c.id)+'\';A.dcrpt=false;A.nav=\'dc\';render()">عرض العقد</button>'+
+    '<button class="sm" onclick="c2Edit(\''+esc(c.id)+'\')">عرض العقد</button>'+
     '<button class="sm" onclick="printDcSheet(\''+esc(c.id)+'\')">طباعة العقد</button></div>'+
    repConMeta(c)+
    (c.clause?'<div class="hint" style="margin-top:8px;white-space:pre-wrap">'+esc(c.clause)+'</div>':'')+
-   '<div class="sc" style="margin-top:8px"><table class="spt sptw"><thead><tr><th class="c">م</th><th>البند</th><th>النوع</th><th class="n">الخصم</th><th>الأساس</th><th>الدورة</th><th class="c">من → إلى</th><th class="n">الشهر ده</th></tr></thead><tbody>'+
-    (rows||'<tr><td colspan="8" class="mut">مفيش بنود في العقد.</td></tr>')+'</tbody></table></div></div>'}).join('');
+   '<div class="sc" style="margin-top:8px"><table class="spt sptw"><thead><tr><th class="c">م</th><th>البند</th><th>النوع</th><th class="n">الخصم</th><th>الأساس</th><th class="c">يطبّق على</th><th>الدورة</th><th class="c">من → إلى</th><th class="n">الشهر ده</th></tr></thead><tbody>'+
+    (rows||'<tr><td colspan="9" class="mut">مفيش بنود في العقد.</td></tr>')+'</tbody></table></div></div>'}).join('');
  var body;
  if(!A.repSup)body='<div class="card"><div class="empty">اختار مورد الأول عشان يظهر عقده.</div></div>';
  else if(!R.length)body='<div class="card"><div class="empty">مفيش عقد مسجل للمورد «'+esc(nm||'')+'».</div></div>';
@@ -9059,7 +9345,7 @@ function xlCl(d){
   R.push([r.date||'',r.num||'',r.ref||'',xlNum(r.gross),xlNum(r.disc),xlNum(r.netd),xlNum(lr),xlNum(r.netd-lr)])});
  R.push(['','','الإجمالي',xlNum(t.gross),xlNum(t.disc),xlNum(t.netd),xlNum(t.retAll),xlNum(t.netd-t.retAll)]);
  if((d.cds||[]).length){R.push([]);R.push(['نوع الخصم','البند','القيمة قبل الضريبة','ضريبة القيمة المضافة','الإجمالي','يطبّق على']);
-  d.cds.forEach(function(x){R.push([cdTypeLabel(x)||'',x.name||'',xlNum(cdLive(x).amt),xlNum(cdLive(x).tax),xlNum(cdTotal(x)),cdScopeTxt(x,d)])});
+  d.cds.forEach(function(x){R.push([cdTypeLabel(x)||'',x.name||'',xlNum(cdLive(x).net==null?cdLive(x).amt:cdLive(x).net),xlNum(cdLive(x).tax),xlNum(cdTotal(x)),cdScopeTxt(x,d)])});
   R.push(['الإجمالي',xlNum(t.cdsVal),xlNum(t.cdsTax),xlNum(t.cds)])}
  if((d.pay||[]).length){R.push([]);R.push(['المدفوعات','التاريخ','الطريقة','المرجع','المبلغ']);
   d.pay.forEach(function(x){R.push(['دفعة',x.date||'',({transfer:'تحويل بنكي',cheque:'شيك',cash:'نقدي',other:'أخرى'})[x.method]||'',x.ref||'',xlNum(x.amt)])});
