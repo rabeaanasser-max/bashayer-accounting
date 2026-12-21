@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="ve97d4a6eb3";
+var BUILD="v93fcdb51ec";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -4567,7 +4567,10 @@ function dcCycleOf(x){var v=x&&x.cycle;return (v=='q'||v=='y')?v:'m'}
 function dcApplyOf(x){return (x&&x.apply=='once')?'once':'each'}
 function dcCycleLabel(x){return {m:'شهري',q:'ربع سنوي',y:'سنوي'}[dcCycleOf(x)]||'شهري'}
 function dcApplyLabel(x){return dcApplyOf(x)=='once'?'مرة واحدة في السنة':'على كل إجمالي الفترة'}
-function dcCycleText(x){return T(dcCycleLabel(x))+(dcApplyOf(x)=='once'?(isEN()?' · once a year':' · مرة واحدة في السنة'):'')}
+function dcCycleText(x){
+ var b=T(dcCycleLabel(x))+(dcApplyOf(x)=='once'?(isEN()?' · once a year':' · مرة واحدة في السنة'):'');
+ if(x&&x.mth)return b+' · '+(isEN()?'deducted in ':'بيتخصم في ')+T(monthName((+x.mth)-1));
+ return b}
 /* عدد شهور الدورة: شهري 1، ربع 3، سنوي 12، و«مرة واحدة في السنة» 12 */
 function dcSpanOf(x){
  if(dcApplyOf(x)=='once'&&dcCycleOf(x)=='m')return 12;
@@ -4584,6 +4587,14 @@ function dcMAdd(m,n){return dcAddM(m,n)}
 function dcLineWin(c,L,month){
  month=String(month||'').slice(0,7);
  if(!/^\d{4}-\d{2}$/.test(month))return null;
+ /* بند محدد له شهر: بيتخصم في الشهر ده بس من كل سنة — ونافذته الشهر نفسه */
+ if(L&&L.mth){
+  if((+month.slice(5,7))!=(+L.mth))return null;
+  var mf=month,mt=month;
+  var mcf=((c.from||'').slice(0,7)),mct=(c.to||'').slice(0,7);
+  if(mcf&&mcf>mf)mf=mcf; if(mct&&mct<mt)mt=mct;
+  if(mf>mt)return null;
+  return{close:true,from:mf,to:mt}}
  var a=dcAnchorM(c),span=dcSpanOf(L),diff=dcMonthIdx(month)-dcMonthIdx(a);
  if(diff<0)return null;
  var k=Math.floor(diff/span),fm=dcAddM(a,k*span),tm=dcAddM(fm,span-1);
@@ -4613,7 +4624,7 @@ function dcMonthLabel(m){
 /* ---------- بنود العقد ---------- */
 function dcBlankLine(){
  return{id:'',kind:'monthly',name:'',unit:'pct',val:0,base:'gross',items:'',qty:1,cap:0,target:0,
-  cycle:'m',apply:'each',from:'',to:'',src:'',clause:'',note:''}}
+  cycle:'m',apply:'each',from:'',to:'',mth:'',src:'',clause:'',note:''}}
 function dcLegacyLine(c){
  return{id:'',kind:(c.type=='fixed'?'monthly':(c.type=='cash'?'instant':'monthly')),
   name:c.name||'',unit:(c.type=='fixed'?'amt':'pct'),val:spn(c.val),base:c.base||'gross',items:c.items||'',
@@ -4628,6 +4639,7 @@ function dcLines(c){
   y.val=spn(y.val);y.qty=(y.qty==null||y.qty==='')?1:spn(y.qty);y.cap=spn(y.cap);y.target=spn(y.target);
   y.unit=(y.unit=='amt')?'amt':'pct';y.base=(['gross','items','terms','net'].indexOf(y.base)>-1)?y.base:'gross';
   y.kind=y.kind||'monthly';y.cycle=(y.cycle=='q'||y.cycle=='y')?y.cycle:'m';y.apply=(y.apply=='once')?'once':'each';
+  y.mth=(+y.mth>=1&&+y.mth<=12)?(+y.mth):'';   /* الشهر اللي البند بيتخصم فيه (كل سنة) */
   return y})}
 function dcLineKey(c,L){return (L&&L.id)?(c.id+'#'+L.id):c.id}
 function dcLineName(L,c){return String((L&&L.name)||'').trim()||((c&&c.name)||'')||dcKindLabel(L&&L.kind)}
@@ -5579,7 +5591,7 @@ var DC16=[
  {k:'branch', n:'افتتاح فرع جديد',               t:'amt', cyc:'y'},
  {k:'birth',  n:'عيد ميلاد',                     t:'amt', cyc:'y'},
  {k:'fest',   n:'مهرجانات',                      t:'amt', cyc:'y',
-  subs:['عيد الأم','عودة المدارس','دخول المدارس','رمضان','عيد أضحى']},
+  subs:['عيد الأم','عودة المدارس','دخول المدارس','رمضان','عيد أضحى','رحلات']},
  {k:'fridge', n:'إيجار ثلاجة / جندولة',          t:'amt', cyc:'m',
   opts:[['fridge','ثلاجة'],['gondola','جندولة']]},
  {k:'shelf',  n:'فلور / رف / استاند عرض',        t:'amt', cyc:'m',
@@ -5601,7 +5613,7 @@ function c2Quarter(c,q){
   label:'الربع '+DC16_Q[q-1]+' '+y}}
 /* حالة العقد الجديد */
 function c2Blank(sup){
- var items={};DC16.forEach(function(D){items[D.k]={on:1,mode:D.t=='amt'?'amt':'pct',pct:0,amt:0,qty:1,q:1,scope:'all',invNums:'',opt:(D.opts?D.opts[0][0]:''),sub:{}}});
+ var items={};DC16.forEach(function(D){items[D.k]={on:1,mode:D.t=='amt'?'amt':'pct',pct:0,amt:0,qty:1,q:1,mth:'',scope:'all',invNums:'',opt:(D.opts?D.opts[0][0]:''),sub:{},subM:{}}});
  return{id:'',sup:sup||'',supName:spSup(sup||'').name||'',name:'',from:'',to:'',active:1,src:'',clause:'',note:'',
   items:items}}
 function c2Norm(x){
@@ -5610,22 +5622,26 @@ function c2Norm(x){
  DC16.forEach(function(D){
   var v=c.items[D.k]||{};
   var d={on:(v.on==0?0:1),mode:(v.mode=='amt'?'amt':'pct'),pct:spn(v.pct),amt:spn(v.amt),qty:(spn(v.qty)||1),
-   q:(v.q>=1&&v.q<=4)?v.q:1,scope:(v.scope=='sel'?'sel':'all'),invNums:String(v.invNums||''),
+   q:(v.q>=1&&v.q<=4)?v.q:1,mth:(+v.mth>=1&&+v.mth<=12)?(+v.mth):'',scope:(v.scope=='sel'?'sel':'all'),invNums:String(v.invNums||''),
    opt:(v.opt||(D.opts?D.opts[0][0]:'')),sub:{}};
-  (D.subs||[]).forEach(function(s){d.sub[s]=spn((v.sub||{})[s])});
+  d.subM={};
+  (D.subs||[]).forEach(function(s){
+   d.sub[s]=spn((v.sub||{})[s]);
+   var sm=(v.subM||{})[s];d.subM[s]=(+sm>=1&&+sm<=12)?(+sm):''});
   c.items[D.k]=d});
  return c}
 function c2From(c){
  var x={id:c.id,sup:c.sup,supName:c.supName||spSup(c.sup).name||'',name:c.name||'',from:c.from||'',to:c.to||'',
   active:c.active===0?0:1,src:c.src||'',clause:c.clause||'',note:c.note||'',items:{}};
  DC16.forEach(function(D){
-  var r={on:0,mode:D.t=='amt'?'amt':'pct',pct:0,amt:0,qty:1,q:1,scope:'all',invNums:'',opt:(D.opts?D.opts[0][0]:''),sub:{}};
+  var r={on:0,mode:D.t=='amt'?'amt':'pct',pct:0,amt:0,qty:1,q:1,mth:'',scope:'all',invNums:'',opt:(D.opts?D.opts[0][0]:''),sub:{},subM:{}};
   dcLines(c).forEach(function(L){
    var hit=(L.id==D.k)||(String(L.id||'').indexOf(D.k)===0);
    if(!hit)return;
    r.on=1;
-   if(D.k=='fest'){var nm=String(L.name||'').replace('مهرجانات — ','');r.sub[nm]=spn(L.val);return}
+   if(D.k=='fest'){var nm=String(L.name||'').replace('مهرجانات — ','');r.sub[nm]=spn(L.val);r.subM[nm]=L.mth?+L.mth:'';return}
    if(D.opts){D.opts.forEach(function(o){if(String(L.name||'').indexOf('— '+o[1])>-1)r.opt=o[0]})}
+   if(L.mth)r.mth=+L.mth;
    if(L.unit=='amt'){r.mode='amt';r.amt=spn(L.val);r.qty=spn(L.qty)||1}
    else{r.mode='pct';r.pct=spn(L.val);r.scope=(L.scope=='sel'?'sel':'all');r.invNums=(L.invs||[]).join('، ')}
    if(D.qtr&&L.from)r.q=Math.min(4,Math.max(1,Math.floor((+String(L.from).slice(5,7)-1)/3)+1))});
@@ -5642,11 +5658,11 @@ function c2Lines(c){
    (D.subs||[]).forEach(function(s,i){
     var v=spn(x.sub[s]);if(!(v>0))return;
     out.push({id:'fest'+(i+1),kind:'annual',name:'مهرجانات — '+s,unit:'amt',val:v,qty:1,base:'gross',
-     cycle:'y',apply:'once',from:y,to:ye,scope:'all',invs:[],src:c.src||'',clause:'',note:'',cap:0,target:0})});
+     cycle:'y',apply:'once',from:y,to:ye,mth:((x.subM&&x.subM[s])||''),scope:'all',invs:[],src:c.src||'',clause:'',note:'',cap:0,target:0})});
    return}
   var L={id:D.k,kind:(D.cyc=='q'?'quarterly':(D.cyc=='y'?'annual':'monthly')),name:nm,
    unit:'pct',val:0,base:'gross',cycle:D.cyc,apply:(D.cyc=='m'?'each':'once'),
-   from:'',to:'',src:c.src||'',clause:'',note:'',qty:1,cap:0,target:0,scope:'all',invs:[]};
+   from:'',to:'',mth:(D.cyc=='y'&&!D.qtr)?(x.mth||''):'',src:c.src||'',clause:'',note:'',qty:1,cap:0,target:0,scope:'all',invs:[]};
   if(D.opts&&x.opt){var lb='';D.opts.forEach(function(o){if(o[0]==x.opt)lb=o[1]});
    if(lb)L.name=nm+' — '+lb}
   if(D.t=='amt'||(D.amtOk&&x.mode=='amt')){
@@ -5671,6 +5687,11 @@ function c2SetItem(k,f,v,noRender){
  A.c2.items[k]=it;
  if(!noRender)render()}
 function c2SetSub(k,s,v){A.c2=c2Norm(A.c2);A.c2.items[k].sub[s]=spn(v);render()}
+function c2SetSubM(k,s,v){
+ A.c2=c2Norm(A.c2);
+ A.c2.items[k].subM=A.c2.items[k].subM||{};
+ A.c2.items[k].subM[s]=(+v>=1&&+v<=12)?(+v):'';
+ render()}
 function c2Sug(){
  var q=upNorm(A.c2q||'');
  if(!q||A.c2)return'';
@@ -5719,9 +5740,14 @@ function c2ItemRow(D){
  if(!on){body='<span class="mut" style="font-size:12px">مش في العقد ده</span>'}
  else if(D.k=='fest'){
   body=(D.subs||[]).map(function(s){
-   return'<span style="display:inline-flex;align-items:center;gap:5px;margin:0 0 6px 10px">'+
-    '<span class="mut" style="font-size:12px">'+esc(s)+'</span>'+
-    '<input class="spi n" style="width:95px" dir="ltr" value="'+esc(String(x.sub[s]||''))+'" onchange="c2SetSub(\'fest\',\''+esc(s)+'\',this.value)"></span>'}).join('')
+   var sm=(x.subM||{})[s]||'';
+   return'<span style="display:inline-flex;align-items:center;gap:5px;margin:0 0 6px 10px;flex-wrap:wrap">'+
+    '<span class="mut" style="font-size:12px;min-width:78px">'+esc(s)+'</span>'+
+    '<input class="spi n" style="width:90px" dir="ltr" placeholder="0" value="'+esc(String(x.sub[s]||''))+'" onchange="c2SetSub(\'fest\',\''+esc(s)+'\',this.value)">'+
+    '<select class="spi" style="width:140px" onchange="c2SetSubM(\'fest\',\''+esc(s)+'\',this.value)">'+
+     '<option value=""'+(sm?'':' selected')+'>آخر السنة</option>'+
+     [0,1,2,3,4,5,6,7,8,9,10,11].map(function(i){return'<option value="'+(i+1)+'"'+(sm==i+1?' selected':'')+'>'+monthName(i)+'</option>'}).join('')+
+    '</select></span>'}).join('')
  }else if(D.t=='amt'||(D.amtOk&&x.mode=='amt')){
   body='<span style="display:inline-flex;align-items:center;gap:6px">'+
    '<span class="mut" style="font-size:12px">'+(D.qty?'قيمة الوحدة':'القيمة')+'</span>'+c2Field(D.k,'amt','0',110)+'<span class="mut">ج</span>'+
@@ -5743,6 +5769,12 @@ function c2ItemRow(D){
   body='<span style="display:inline-flex;align-items:center;gap:6px"><span class="mut" style="font-size:12px">مبلغ</span>'+
    c2Field(D.k,'amt','0',110)+'<span class="mut">ج</span>'+
    '<button class="sm" onclick="c2SetItem(\''+D.k+'\',\'mode\',\'pct\')">نسبة بدل المبلغ</button></span>'}
+ if(D.cyc=='y'&&!D.qtr&&D.k!='fest'){
+  body+='<div style="margin-top:6px"><span class="mut" style="font-size:12px">بيتخصم في</span> '+
+   '<select class="spi" style="width:165px" onchange="c2SetItem(\''+D.k+'\',\'mth\',this.value)">'+
+   '<option value=""'+(x.mth?'':' selected')+'>آخر شهر في سنة العقد</option>'+
+   [0,1,2,3,4,5,6,7,8,9,10,11].map(function(i){return '<option value="'+(i+1)+'"'+(x.mth==i+1?' selected':'')+'>'+monthName(i)+'</option>'}).join('')+
+   '</select> <span class="hint">البند بيتخصم في الشهر ده بس من كل سنة.</span></div>'}
  if(D.qtr){
   var w=c2Quarter(A.c2,x.q);
   body+='<div style="margin-top:6px"><span class="mut" style="font-size:12px">الربع</span> '+
