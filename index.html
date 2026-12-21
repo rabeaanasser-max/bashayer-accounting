@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v69c1c5094c";
+var BUILD="v2120f6919e";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -2327,6 +2327,8 @@ function delmCard(){
    '<span class="hint">لو الموردين الاتنين لهم كشف في نفس الشهر، بيتدمجوا في كشف واحد والمجموع بيفضل زي ما هو.</span></div></div>'}
 
 /* ---------- تبويب المطالبة ---------- */
+/* تعديل المطالبة: بينقل على شاشة الإدخال (كشف الحساب والمطالبة) — شغال للمرحّلة زي المسودة */
+function clEdit(){setNav('st')}
 function clView(){
  var d=A.view,t=d?spCalc(d):null,r=clRec();
  var body;
@@ -2342,8 +2344,10 @@ function clView(){
   var body2='<div class="card"><div class="row" style="justify-content:space-between"><span class="mut">معاينة المطالبة (A4)</span><span>'+
    '<button class="pri sm" onclick="printClaim()">طباعة</button> <button class="sm" onclick="pdfCl()">PDF</button> <button class="sm" onclick="exportCl()">Excel</button> '+
    '<button class="sm" onclick="openDn()">إشعار خصم</button> '+
+   '<button class="sm pri" onclick="clEdit()">تعديل المطالبة</button> '+
    '<button class="sm pri" onclick="cdAddLine()">+ بند خصم</button> '+
    '<button class="sm" onclick="dcApplyNow()">تطبيق عقود الخصم</button></span></div>'+
+   (r.st=='posted'?'<div class="hint" style="margin-top:6px;color:#b45309">المطالبة دي <b>مرحّلة</b> — تقدر تعدّل فيها عادي. بعد الحفظ بتفضل مرحّلة، والتعديل بيتسجل في سجل التدقيق.</div>':'')+
    '<div class="hint" style="margin-top:6px">بند الخصم بيتضاف على المطالبة وعلى عقد المورد مع بعض. تعدّل قيمته وعلامة «عليه ضريبة» من تبويب «كشف الحساب والمطالبة».</div>'+
    '<div style="margin-top:10px">'+claimHTML(clDoc())+'</div></div>';
   body=head+body2}
@@ -2848,6 +2852,7 @@ function saveSoon(){clearTimeout(A.saveT);A.saveT=setTimeout(function(){saveDoc(
 function saveBucketSoon(doc){
  if(!doc)return;
  doc.updatedAt=Date.now();doc.by=A.uid;
+ try{if(typeof claimEditStamp=='function')claimEditStamp(doc)}catch(e){}
  clearTimeout(A.saveT);
  A.saveT=setTimeout(function(){
   try{
@@ -3466,15 +3471,25 @@ function printCkBank(){
  aud('طباعة كشف شيكات تحت التحصيل',b?b.id:'',b?b.name:'','فلتر '+ckBankFilterLabel(A.ckBf||'all'))}
 function dcApplyNow(){
  if(!A.sup){toast('اختار مورد الأول');return}
+ var C=dcBySup(A.sup);
+ if(!C.length){toast('مفيش عقود على المورد ده');return}
  var m1=(A.from||'').slice(0,7),m2=(A.to||'').slice(0,7);
  var bs=spBuckets(A.sup).filter(function(b){return b.month>=m1&&b.month<=m2});
  if(!bs.length&&A.doc)bs=[A.doc];
- var n=0,jobs=[];
- bs.forEach(function(b){var k=dcApply(b,false);if(k){n+=k;b.updatedAt=Date.now();b.by=A.uid;jobs.push(W('supst/'+b.id,b));A.all[b.id]=b}});
- if(!n){toast('مفيش خصومات مستحقة جديدة من العقود');return}
+ if(!bs.length){toast('مفيش شهر في الفترة دي');return}
+ /* تطبيق بنود العقد = بنود العقد هي اللي تتنفذ: أي خصم قديم (يدوي أو من النظام القديم) بيتمسح الأول */
+ var n=0,rem=0,jobs=[];
+ bs.forEach(function(b){
+  var before=(b.cds||[]).length;
+  b.cds=[];rem+=before;
+  var k=dcApply(b,false);n+=k;
+  b.updatedAt=Date.now();b.by=A.uid;
+  jobs.push(W('supst/'+b.id,b));A.all[b.id]=b});
  Promise.all(jobs).then(function(){
-  A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;render();toast('اتضاف '+n+' خصم من العقود')},
-  function(){A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;render();toast('اتضاف '+n+' خصم — بس في حفظ فشل، جرّب تحفظ')})}
+  A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;render();
+  toast('اتمسح '+rem+' خصم قديم · اتنفذ '+n+' بند من العقود')},
+  function(){A.view=A.sup?spPeriod(A.sup,A.from,A.to):null;render();
+  toast('اتمسح '+rem+' · اتنفذ '+n+' — بس في حفظ فشل، جرّب تحفظ')})}
 /* ---------- الطباعة ---------- */
 function printDcSheet(id){
  var c=dcById(id);
@@ -6117,6 +6132,25 @@ function claimRegBySup(R){
  return o}
 function cregQ(v){A.cregQ=v;clearTimeout(cregQ.t);cregQ.t=setTimeout(function(){render()},220)}
 function cregSt(v){A.cregSt=v;render()}
+/* تعديل مطالبة مرحّلة: بتفتح على شاشة الإدخال، وبتفضل مرحّلة */
+function claimRegEdit(id){
+ claimRegOpen(id);
+ try{setNav('st')}catch(e){}
+ try{aud('فتح مطالبة للتعديل',(claimRegRows().filter(function(x){return x.id==id})[0]||{}).sup||'','','بعد الترحيل')}catch(e){}}
+/* تعديل بيانات مطالبة مرحّلة: الحالة بتفضل «مرحّلة» والتعديل بيتسجل */
+function claimEditStamp(doc){
+ try{
+  if(!doc||!doc.sup||!doc.from||!doc.to)return;
+  var id=clId(doc.sup,doc.from,doc.to),r=null;
+  (A.claims||[]).forEach(function(x){if(x.id==id)r=x});
+  if(!r||r.st!='posted')return;
+  var now=Date.now();
+  if(r.editedAt&&(now-r.editedAt)<120000)return;      /* مسجّل قريب خلاص */
+  r.editedAt=now;r.editedBy=A.uid;
+  r.edits=(r.edits||[]).slice(-9).concat([{at:now,by:A.uid}]);
+  try{W('claims/'+id,r).then(null,function(){})}catch(e){}
+  aud('تعديل مطالبة بعد الترحيل',doc.sup,(spSup(doc.sup)||{}).name||'','فترة '+doc.from+' → '+doc.to);
+ }catch(e){}}
 function claimRegOpen(id){
  var r=claimRegRows().filter(function(x){return x.id==id})[0];if(!r)return;
  A.sup=r.sup;A.from=r.from;A.to=r.to;A.m=String(r.to||r.from).slice(0,7);
@@ -6140,7 +6174,8 @@ function claimRegView(){
    '<td class="n">'+f2(r.cdsVal)+'</td><td class="n">'+f2(r.cdsTax)+'</td>'+
    '<td class="n">'+f2(r.pay)+'</td><td class="n b">'+f2(r.net)+'</td>'+
    '<td class="c">'+claimStatusTag(r.st)+'</td>'+
-   '<td class="c"><button class="sm" onclick="claimRegOpen(\''+esc(r.id)+'\')">فتح</button></td></tr>'}).join('');
+   '<td class="c" style="white-space:nowrap"><button class="sm" onclick="claimRegOpen(\''+esc(r.id)+'\')">فتح</button> '+
+   '<button class="sm pri" onclick="claimRegEdit(\''+esc(r.id)+'\')" title="افتح المطالبة وعدّل فيها — الحالة بتفضل زي ما هي">تعديل</button></td></tr>'}).join('');
  var gsum=G.map(function(g){
   return'<tr><td>'+esc(g.name||'')+(g.code?' <span class="mut">'+esc(g.code)+'</span>':'')+'</td>'+
    '<td class="c">'+g.n+'</td><td class="n">'+f2(g.gross)+'</td><td class="n">'+f2(g.cds)+'</td>'+
