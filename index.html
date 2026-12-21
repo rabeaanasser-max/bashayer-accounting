@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v11faf9ae0a";
+var BUILD="v928e255f7d";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -1481,7 +1481,11 @@ function prepGroupBuild(rows){
  for(var i=0;i<g.parts.length&&!c;i++){
   var arr=dcBySup(g.parts[i].sup).filter(function(x){return dcStatus(x,g.month||A.m)=='active'});
   if(arr.length)c=arr[0]}
- if(c){
+ var snap=(rows[0]&&rows[0].cdsSet)?(rows[0].cdsX||[]):null;
+ if(snap){
+  /* الخصومات اتعدلت من شاشة المطالبة المجمّعة — بنستخدم نسختها المحفوظة زي ما هي */
+  snap.forEach(function(x){var y={};for(var kk in x)y[kk]=x[kk];g.cds.push(y)});
+ }else if(c){
   var m0=String(g.month||A.m).slice(0,7);
   dcLines(c).forEach(function(L){
    var w=dcLineWin(c,L,m0);
@@ -2169,6 +2173,7 @@ function supAside(){
      '<input class="spi" id="sp_kw" autocomplete="off" placeholder="جزارة، سقراط، الصعيد" value="'+esc(spKwText(sp))+'" style="width:100%">'+
      '<button class="sm wide" style="margin-top:6px" onclick="spKwSave(\''+esc(sp.id)+'\',document.getElementById(\'sp_kw\').value)">حفظ كلمات الربط</button>'+
      '<div class="hint" style="margin-top:4px">أي اسم في ملف الشيكات فيه كلمة منهم بيتربط بالمورد ده أوتوماتيك.</div></div>'})()+'</div>'+
+  grpAsideCard()+
   periodCard()+
   '<div class="card"><div class="hd">مفتاح قراءة الفواتير</div>'+
    '<div class="hint">مفتاح Gemini API بيخلي البرنامج يقرا الفاتورة من الصورة. <b>بيتخزن على الجهاز ده بس</b> — مش بيتبعت للسيرفر ولا لأي جهاز تاني، ومش بيظهر في أي شاشة ولا سجل.</div>'+
@@ -2179,6 +2184,22 @@ function supAside(){
    '<div class="hint">المحرك الحالي: <b>'+(A.ocrEngine==='local'?'القراءة المحلية (Tesseract)':'Gemini')+'</b> — <a href="#" onclick="ocrEngineSave(\''+(A.ocrEngine==='local'?'gemini':'local')+'\');return false">بدّله</a></div></div>'+
   '<div class="card"><div class="hd">اسم الشركة والشعار</div><input class="spi wide" value="'+esc(A.co)+'" onchange="coSave(this.value)"><div class="row" style="margin-top:8px">'+logo+'<input type="file" id="lg_file" accept="image/*" style="max-width:150px"><button class="sm" onclick="logoPick()">تغيير</button></div><div class="hint">الاسم والشعار بيظهروا في رأس كل ورقة مطبوعة.</div></div>'+
   '</aside>'}
+/* المطالبات المجمعة (أكتر من مورد في ميعاد واحد) — تظهر في شاشة الموردين وتتفتح من هنا */
+function grpAsideCard(){
+ var L=(A.prep||[]).filter(function(r){return r.grouped}).sort(function(a,b){
+  var x=String(a.date||''),y=String(b.date||'');if(x!=y)return x<y?-1:1;
+  return String(a.supName||'').localeCompare(String(b.supName||''),'ar')});
+ if(!L.length)return'';
+ return'<div class="card"><div class="hd">مطالبات مجمعة ('+L.length+')</div>'+
+  '<div class="hint">مطالبة واحدة لأكتر من مورد. دوس على اللي عايزها تتفتح وتعدّل خصوماتها التعاقدية.</div>'+
+  '<div class="row" style="margin-top:6px;flex-direction:column;gap:4px;align-items:stretch">'+
+   L.map(function(r){
+    return'<button class="sm wide" style="display:block;text-align:start;line-height:1.35" onclick="prepOpen(\''+esc(r.id)+'\')">'+
+     '<span style="display:block;font-weight:700">'+esc(r.supName||'مطالبة مجمعة')+'</span>'+
+     '<span style="display:flex;justify-content:space-between;gap:6px;margin-top:2px">'+
+      '<span class="mut" dir="ltr">'+esc(r.date||'')+'</span>'+
+      '<b class="n" dir="ltr">'+f2(r.net||0)+'</b></span></button>'}).join('')+
+  '</div></div>'}
 function mergeView(){
  var G=supDupGroups();
  var head='<div class="card"><div class="hd">تجميع الموردين المتكررين</div>'+
@@ -2418,11 +2439,105 @@ function grpView(){
    '<div class="acts"><span class="mut">صافي المطالبة: <b>'+f2(kasrOf(t.net).final)+'</b></span>'+
     '<button class="sm pri" onclick="printGrp()">طباعة</button>'+
     '<button class="sm" onclick="setNav(\'prep\')">رجوع للتحضير</button></div></div>'+
+  grpEditCard(g,r)+
+  grpCdsCard(g,r)+
   '<div class="card"><div class="row" style="justify-content:space-between"><span class="mut">معاينة المطالبة المجمّعة (A4) — '+g.parts.length+' قطاعات</span>'+
    '<span class="mut">'+(g.contract?esc(g.contract.name||''):'مفيش عقد ساري')+'</span></div>'+
    '<div class="grpsc" style="margin-top:10px;overflow-x:auto;-webkit-overflow-scrolling:touch">'+
     '<div style="min-width:820px">'+grpSafeHTML(g)+'</div></div></div>'+
   '</main></div>'}
+/* تعديل الميعاد والتليفون وبنود العقد من شاشة المطالبة المجمّعة */
+function grpSetPhone(sup,v){
+ var ph=String(v||'').trim(),s=spSup(sup);if(s)s.phone=ph;
+ W('sups/'+sup,{phone:ph},{merge:true}).then(function(){render()},
+  function(){toast('الرقم اتحفظ على الشاشة بس — تعذّر الحفظ');render()})}
+function grpReload(){
+ var r=A.grpRow;if(!r){toast('مفيش ميعاد مفتوح');return}
+ var g=null;try{g=prepGroupBuild(prepRowsOf([r]))}catch(e){}
+ if(!g||!g.parts||!g.parts.length){toast('مفيش حركة للموردين في الفترة دي');return}
+ A.grp=g;render();toast('اتعاد الحساب')}
+/* ---------- الخصومات التعاقدية على المطالبة المجمعة ---------- */
+/* أول تعديل: بنسجّل البنود الحالية على الميعاد نفسه عشان تبقى قابلة للتعديل */
+function grpCdsEnsure(){
+ var r=A.grpRow;if(!r)return null;
+ if(!r.cdsSet){
+  r.cdsSet=1;
+  r.cdsX=((A.grp&&A.grp.cds)||[]).map(function(x){
+   var lv=cdLive(x);
+   var before=r2(spn(lv.amt)-(lv.vatIn?spn(lv.tax):0));
+   return{k:x.k||spKey('c'),name:x.name||'خصم',base:spn(x.base),amt:before,tax:r2(spn(lv.tax)),
+    taxed:1,taxAuto:0,basetxt:x.basetxt||'',apply:x.apply||'all',dc:x.dc||'',line:x.line||'',contract:x.contract||''}});
+ }
+ return r}
+function grpCdsSave(){
+ var r=A.grpRow;if(!r)return;
+ prepSave(r.id,{cdsSet:1,cdsX:r.cdsX||[]},1).then(null,function(){toast('تعذّر حفظ الخصومات — جرّب تاني')})}
+function grpCdsSet(i,f,v){
+ var r=grpCdsEnsure();if(!r)return;
+ var L=r.cdsX[i];if(!L)return;
+ L[f]=spn(v);grpCdsSave();grpReload()}
+function grpCdsAdd(){
+ var r=grpCdsEnsure();if(!r)return;
+ r.cdsX.push({k:spKey('c'),name:'خصم يدوي',base:0,amt:0,tax:0,taxed:1,taxAuto:0,basetxt:'',apply:'all'});
+ grpCdsSave();grpReload()}
+function grpCdsDel(i){
+ var r=grpCdsEnsure();if(!r)return;
+ r.cdsX.splice(i,1);grpCdsSave();grpReload()}
+function grpCdsApplyContract(){
+ var r=A.grpRow;if(!r)return;
+ if(!(A.grp&&A.grp.contract)){toast('مفيش عقد ساري على الموردين دول — ضيف البند بإيدك');return}
+ r.cdsSet=0;r.cdsX=null;
+ prepSave(r.id,{cdsSet:0,cdsX:null},1).then(function(){grpReload();toast('اتطبقت بنود العقد')},function(){grpReload()})}
+function grpCdsCard(g,r){
+ var L=g.cds||[],t=spCalc(g);
+ var rows=L.map(function(x,i){
+  var lv=cdLive(x);
+  return'<tr><td>'+esc(x.name||'')+'</td>'+
+   '<td class="n">'+(spn(x.base)>0?f2(spn(x.base)):'—')+'</td>'+
+   '<td><input class="spi n" style="width:120px" type="number" step="0.01" value="'+esc(spn(lv.amt))+'" onchange="grpCdsSet('+i+',\'amt\',this.value)"></td>'+
+   '<td><input class="spi n" style="width:100px" type="number" step="0.01" value="'+esc(spn(lv.tax))+'" onchange="grpCdsSet('+i+',\'tax\',this.value)"></td>'+
+   '<td class="n b">'+f2(cdTotal(x))+'</td>'+
+   '<td class="c mut" style="font-size:11px">'+esc(cdScopeTxt(x,g))+'</td>'+
+   '<td class="c">'+ibtn('حذف البند','grpCdsDel('+i+')',SV_TRASH,1)+'</td></tr>'}).join('');
+ return'<div class="card"><div class="hd">الخصومات التعاقدية ('+L.length+')</div>'+
+  (L.length?'<div class="sc"><table class="spt"><thead><tr><th>البند</th><th>الأساس</th><th>القيمة (قبل الضريبة)</th><th>الضريبة</th><th>الإجمالي</th><th>يطبّق على</th><th></th></tr></thead><tbody>'+rows+
+    '<tr class="tot"><td colspan="2">الإجمالي</td><td class="n">'+f2(t.cdsVal-t.cdsTaxIn)+'</td><td class="n">'+f2(t.cdsTax+t.cdsTaxIn)+'</td><td class="n b">'+f2(t.cds)+'</td><td colspan="2"></td></tr>'+
+    '</tbody></table></div>'
+   :'<div class="empty">مفيش خصومات على المطالبة المجمّعة. اضغط «تطبيق بنود العقود» أو «+ بند خصم».</div>')+
+  '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">'+
+   '<button class="sm pri" onclick="grpCdsAdd()">+ بند خصم</button>'+
+   '<button class="sm" onclick="grpCdsApplyContract()">تطبيق بنود العقود</button>'+
+   '<span class="hint">أي تعديل هنا بيتحفظ على الميعاد المجمّع وبيظهر في الورقة على طول. «تطبيق بنود العقود» بيرجّع بنود العقد ويمسح أي تعديل يدوي.</span></div></div>'}
+/* فتح مطالبة مورد واحد من جوه المجمعة (لتعديل الفواتير والخصومات) */
+function grpOpenPart(sup){
+ var g=A.grp;if(!g)return;
+ if(!g.parts.filter(function(x){return x.sup==sup}).length)return;
+ A.sup=sup;A.from=g.from;A.to=g.to;A.m=String(g.to||'').slice(0,7);
+ A.doc=A.all[spId(sup,A.m)]||null;
+ A.view=spPeriod(sup,g.from,g.to);
+ if(!A.doc&&typeof openStatement==='function')openStatement(sup,A.m);
+ setNav('cl');try{window.scrollTo(0,0)}catch(e){}}
+function grpEditContract(){
+ var c=A.grp&&A.grp.contract;
+ if(!c){toast('مفيش عقد ساري على الموردين دول');return}
+ dcEdit(c.id);setNav('dc')}
+function grpEditCard(g,r){
+ var ph=g.parts.map(function(p){
+  return'<label class="mut">تليفون '+esc(p.name)+'</label>'+
+   '<input class="spi" style="width:150px" dir="ltr" inputmode="tel" autocomplete="off" placeholder="01xxxxxxxxx" value="'+esc((spSup(p.sup)||{}).phone||'')+'" onchange="grpSetPhone(\''+esc(p.sup)+'\',this.value)">'}).join('');
+ return'<div class="card"><div class="hd">تعديل الميعاد</div>'+
+  '<div class="row" style="margin-top:4px"><label class="mut">ميعاد استلام الشيك</label>'+
+   dtBox('grp_date',r.date,"prepSetDate('"+esc(r.id)+"',v)",140)+
+   '<label class="mut">ميعاد تسليم المطالبة للمورد</label>'+
+   dtBox('grp_deliver',r.deliver||'',"prepSetDeliver('"+esc(r.id)+"',v)",140)+'</div>'+
+  '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px">'+ph+'</div>'+
+  '<div class="row" style="margin-top:6px;flex-wrap:wrap;gap:6px">'+
+   g.parts.map(function(p){return '<button class="sm" onclick="grpOpenPart(\''+esc(p.sup)+'\')" title="افتح مطالبة المورد نفسه لتعديل الفواتير والخصومات">افتح مطالبة '+esc(p.name)+'</button>'}).join('')+'</div>'+
+  '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">'+
+   (g.contract?'<button class="sm pri" onclick="grpEditContract()">تعديل بنود العقد ('+esc(g.contract.name||'')+')</button>'
+     :'<span class="hint">مفيش عقد ساري على الموردين دول — الخصومات بتتضاف من مطالبة المورد نفسه.</span>')+
+   '<button class="sm" onclick="grpReload()">إعادة حساب</button>'+
+   '<span class="hint">الفواتير والخصومات بتتعدل من مطالبة المورد ومن العقد؛ هنا الميعاد والتليفون.</span></div></div>'}
 /* أي خطأ في رسم الورقة يظهر جوه الشاشة — مش شاشة الخطأ الكبيرة */
 function grpSafeHTML(g){
  try{return claimGroupHTML(g)}catch(e){
@@ -5930,7 +6045,8 @@ function prepRowsOf(sel){
  var out=[];
  sel.forEach(function(r){
   prepRowSups(r).forEach(function(id){
-   out.push({sup:id,supName:(spSup(id)||{}).name||'',code:(spSup(id)||{}).code||'',from:r.from,to:r.to,date:r.date,deliver:r.deliver})})});
+   out.push({sup:id,supName:(spSup(id)||{}).name||'',code:(spSup(id)||{}).code||'',from:r.from,to:r.to,date:r.date,deliver:r.deliver,
+    cdsSet:r.cdsSet,cdsX:r.cdsX})})});
  return out}
 function prepPrintRow(r){
  if(!r)return;
@@ -6269,8 +6385,8 @@ function claimStatusOf(c){
  if(!c)return 'draft';
  if(c.st=='posted'||c.st=='matched'||c.st=='draft')return c.st;
  return (c.no?'matched':'draft')}
-function claimStatusLabel(s){return {draft:'مسودة',matched:'مطابقة',posted:'مرحّلة'}[s]||'مسودة'}
-function claimStatusTag(s){return'<span class="tag t-'+({draft:'mut',matched:'warn',posted:'ok'}[s]||'mut')+'">'+esc(claimStatusLabel(s))+'</span>'}
+function claimStatusLabel(s){return {draft:'مسودة',matched:'مطابقة',posted:'مرحّلة',grouped:'مجمّعة'}[s]||'مسودة'}
+function claimStatusTag(s){return'<span class="tag t-'+({draft:'mut',matched:'warn',posted:'ok',grouped:'warn'}[s]||'mut')+'">'+esc(claimStatusLabel(s))+'</span>'}
 /* كل صف بيعيد حساب أرقامه من الفترة نفسها، فأي تعديل على الخصومات أو المدفوعات بيظهر هنا على طول */
 function claimRegRows(){
  var out=[],seen={};
@@ -6283,6 +6399,16 @@ function claimRegRows(){
    no:c.no||'',date:c.date||((c.sig&&c.sig.at)||c.to||''),from:c.from,to:c.to,
    gross:t.gross,ex:t.ex,ret:t.retAll,cdsVal:t.cdsVal,cdsTax:t.cdsTax,cds:t.cds,pay:t.pay,
    net:kasrOf(t.net).final,invN:t.n,cdsN:(v.cds||[]).length,st:claimStatusOf(c)});
+ });
+ /* المطالبات المجمعة (أكتر من مورد في ميعاد واحد) بتظهر هنا كمان */
+ (A.prep||[]).forEach(function(p){
+  if(!p||!p.grouped||!p.from||!p.to)return;
+  var gid='grp:'+p.id;
+  if(seen[gid])return;seen[gid]=1;
+  out.push({id:gid,grp:1,prepId:p.id,sup:'',name:p.supName||'مطالبة مجمعة',code:'',
+   no:'',date:p.date||p.to||'',from:p.from,to:p.to,
+   gross:p.gross||0,ex:0,ret:p.retAll||0,cdsVal:p.cds||0,cdsTax:0,cds:p.cds||0,pay:0,
+   net:p.net||0,invN:p.invN||0,cdsN:p.cdsN||0,st:'grouped'});
  });
  out.sort(function(a,b){var x=String(b.date||b.to||''),y=String(a.date||a.to||'');
   if(x!=y)return x<y?-1:1;return String(a.name)<String(b.name)?-1:1});
@@ -6331,6 +6457,7 @@ function claimRegTotals(R){
 function claimRegBySup(R){
  var m={},o=[];
  R.forEach(function(r){
+  if(!r.sup)return;                      /* المطالبة المجمعة مالهاش مورد واحد */
   var k=r.sup;
   if(!m[k]){m[k]={sup:k,name:r.name,code:r.code,n:0,net:0,cds:0,pay:0,gross:0,last:''};o.push(m[k])}
   var g=m[k];g.n++;g.net+=r.net;g.cds+=r.cdsVal;g.pay+=r.pay;g.gross+=r.gross;
@@ -6414,6 +6541,7 @@ function supDelRun(supId){
   render();toast('اتحذف المورد «'+(s.name||'')+'» بكل بياناته')})}
 function claimRegOpen(id){
  var r=claimRegRows().filter(function(x){return x.id==id})[0];if(!r)return;
+ if(r.grp&&r.prepId){prepOpen(r.prepId);return}
  A.sup=r.sup;A.from=r.from;A.to=r.to;A.m=String(r.to||r.from).slice(0,7);
  A.doc=A.all[spId(r.sup,A.m)]||null;
  A.view=spPeriod(r.sup,r.from,r.to);
@@ -6437,7 +6565,7 @@ function claimRegView(){
    '<td class="c">'+claimStatusTag(r.st)+'</td>'+
    '<td class="c" style="white-space:nowrap"><button class="sm" onclick="claimRegOpen(\''+esc(r.id)+'\')">فتح</button> '+
    '<button class="sm pri" onclick="claimRegEdit(\''+esc(r.id)+'\')" title="افتح المطالبة وعدّل فيها — الحالة بتفضل زي ما هي">تعديل</button> '+
-   '<button class="sm no" onclick="claimDelAsk(\''+esc(r.id)+'\')" title="حذف سجل المطالبة">حذف</button></td></tr>'}).join('');
+   (r.grp?'':'<button class="sm no" onclick="claimDelAsk(\''+esc(r.id)+'\')" title="حذف سجل المطالبة">حذف</button>')+'</td></tr>'}).join('');
  var gsum=G.map(function(g){
   return'<tr><td>'+esc(g.name||'')+(g.code?' <span class="mut">'+esc(g.code)+'</span>':'')+'</td>'+
    '<td class="c">'+g.n+'</td><td class="n">'+f2(g.gross)+'</td><td class="n">'+f2(g.cds)+'</td>'+
