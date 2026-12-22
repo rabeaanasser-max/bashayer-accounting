@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v0e8693bf7b";
+var BUILD="vf8df8fe95e";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -2120,7 +2120,7 @@ function shell(){
   return'<button class="tabb'+(A.nav==x[0]?' on':'')+'" onclick="setNav(\''+x[0]+'\')">'+ico(it[2])+'<span>'+x[1]+'</span></button>'}).join('')+
   '<button class="tabb'+(['dash','prep','appt','mt','ck','pp','nt','bkr','sv','turn','buy'].indexOf(A.nav)>-1?' on':'')+'" onclick="navOpen(1)">'+ico('M5 12h.01M12 12h.01M19 12h.01')+'<span>المزيد</span></button>';
  var more=NAVL.filter(function(x){return['dash','prep','appt','mt','ck','pp','nt','bkr','sv','turn','buy'].indexOf(x[0])>-1&&((typeof canView!=='function')||canView(x[0]))}).map(function(x){return navItem(x,'nv')}).join('');
- var view=((typeof canView==='function')&&!canView(A.nav))?permDeniedView():(A.nav=='dash'?dashView():A.nav=='st'?stView():A.nav=='cl'?clView():A.nav=='dn'?dnView():A.nav=='grp'?grpView():A.nav=='prep'?prepView():A.nav=='appt'?apptView():A.nav=='creg'?claimRegView():A.nav=='up'?upView():A.nav=='dc'?c2View():A.nav=='mt'?mtView():A.nav=='ck'?ckView():A.nav=='nt'?ntView():A.nav=='sv'?svView():A.nav=='turn'?svViewTurn(svS()):A.nav=='buy'?svViewBuy(svS()):A.nav=='bkr'?bkrView():A.nav=='usr'?usersView():A.nav=='rep'?repView():ppView());
+ var view=((typeof canView==='function')&&!canView(A.nav))?permDeniedView():(A.nav=='dash'?dashView():A.nav=='st'?stView():A.nav=='cl'?clView():A.nav=='dn'?dnView():A.nav=='grp'?grpView():A.nav=='prep'?prepView():A.nav=='appt'?apptView():A.nav=='creg'?claimRegView():A.nav=='up'?upView():A.nav=='dc'?c2View():A.nav=='mt'?mtView():A.nav=='ck'?ckView():A.nav=='nt'?ntView():A.nav=='sv'?svView():A.nav=='turn'?svViewTurn(svS()):A.nav=='buy'?svBuyShell(svS()):A.nav=='bkr'?bkrView():A.nav=='usr'?usersView():A.nav=='rep'?repView():ppView());
  return'<header class="appbar">'+
    '<button class="hamb" onclick="navOpen(1)" aria-label="القائمة">'+ico('M3 6h18M3 12h18M3 18h18')+'</button>'+
    '<button class="navtg" id="navtg" onclick="navToggle()" aria-pressed="'+(A.navOff?'true':'false')+'" title="إظهار/إخفاء القايمة" aria-label="إظهار/إخفاء القايمة">'+ico('M4 4h16v16H4zM10 4v16')+'</button>'+
@@ -11565,11 +11565,12 @@ function svSalePrice(cost) {
 }
 /* تقرير المشتريات: الأصناف المطلوب شراؤها بأسعار الشراء + سعر البيع بالهامش */
 /* مشتريات يوم: بنود الفواتير المرفوعة (تاب رفع الفواتير) اللي تاريخها اليوم المختار */
-function svDayPurch(day) {
+function svDayPurch(day, sup) {
   day = String(day || '');
   var idx = {}, totC = 0, nInv = 0, sups = [];
   Object.keys(A.all || {}).forEach(function (k) {
     var d = A.all[k]; if (!d || !d.inv) return;
+    if (sup && d.sup != sup) return;      /* فلتر المورد جوه التقرير */
     d.inv.forEach(function (r) {
       /* يوم الرفع لو متسجل (المستندات الجديدة)، وإلا تاريخ الفاتورة (القديمة) */
       var dOf = r.upAt ? ymd(new Date(r.upAt)) : String(r.date || '');
@@ -11593,8 +11594,8 @@ function svDayPurch(day) {
   }).sort(function (a, b) { return b.val - a.val });
   return { rows: rows, totC: r2(rows.reduce(function (a, r) { return a + r.val }, 0)), nInv: nInv, sups: sups, day: day }
 }
-function svDayReport(day) {
-  var D = svDayPurch(day), rows = [], totC = 0, totS = 0;
+function svDayReport(day, sup) {
+  var D = svDayPurch(day, sup), rows = [], totC = 0, totS = 0;
   D.rows.forEach(function (r) {
     var cost = spn(r.cost), sale = svSalePrice(cost), qty = spn(r.qty);
     var lineC = r2(qty * cost), lineS = r2(qty * sale);
@@ -11603,12 +11604,13 @@ function svDayReport(day) {
       lineC: lineC, lineS: lineS, profit: r2(lineS - lineC) })
   });
   return { mode: 'day', rows: rows, totC: totC, totS: totS, profit: r2(totS - totC),
-    day: D.day, nInv: D.nInv, sups: D.sups, margin: svMargin() }
+    day: D.day, nInv: D.nInv, sups: D.sups, sup: sup || '', margin: svMargin() }
 }
 function svBuyReport(o) {
   o = o || {};
-  if ((o.mode || 'day') == 'day') return svDayReport(o.day || ymd(new Date()));
+  if ((o.mode || 'day') == 'day') return svDayReport(o.day || ymd(new Date()), o.sup);
   var B = svBuy(o), rows = [], totC = 0, totS = 0;
+  var pidx = svPurchIdx({ from: o.from, to: o.to, sup: o.sup });
   B.rows.forEach(function (r) {
     if (!(r.sug > 0.004)) return;
     var cost = spn(r.cost), sale = svSalePrice(cost), qty = spn(r.sug);
@@ -11616,20 +11618,23 @@ function svBuyReport(o) {
     totC = r2(totC + lineC); totS = r2(totS + lineS);
     rows.push({
       name: r.name, code: r.code, qty: qty, cost: cost, sale: sale, st: r.st,
+      sup: (pidx[r.key] || {}).supName || '',
       lineC: lineC, lineS: lineS, profit: r2(lineS - lineC)
     })
   });
-  return { mode: 'need', rows: rows, totC: totC, totS: totS, profit: r2(totS - totC), from: B.from, to: B.to, days: B.days, margin: svMargin() }
+  return { mode: 'need', rows: rows, totC: totC, totS: totS, profit: r2(totS - totC), from: B.from, to: B.to, days: B.days, sup: o.sup || '', margin: svMargin() }
 }
 function svBuyReportHTML(R) {
   var m = R.margin, day = R.mode == 'day';
   var mTxt = m.mode == 'amt' ? ('مبلغ ثابت ' + f2(m.val) + ' ج على كل وحدة') : ('نسبة ' + f2(m.val) + '%');
   var ttl = day ? ('تقرير مشتريات يوم <span dir="ltr">' + esc(R.day || '') + '</span>') : 'تقرير مشتريات';
+  var addTxt = m.mode == 'amt' ? ('+' + f2(m.val)) : (f2(m.val) + '%');
   var rows = R.rows.map(function (r) {
     return '<tr><td>' + esc(r.name) + '</td><td dir="ltr">' + esc(r.code || '') + '</td>' +
-      (day ? '<td>' + esc(r.sup || '') + '</td>' : '') +
-      '<td class="n">' + f2(r.qty) + '</td><td class="n">' + f2(r.cost) + '</td><td class="n">' + f2(r.lineC) + '</td>' +
-      '<td class="n">' + f2(r.sale) + '</td><td class="n">' + f2(r.lineS) + '</td><td class="n">' + f2(r.profit) + '</td></tr>'
+      '<td>' + esc(r.sup || '') + '</td>' +
+      '<td class="n">' + f2(r.qty) + '</td><td class="n">' + f2(r.cost) + '</td>' +
+      '<td class="n">' + addTxt + '</td>' +
+      '<td class="n">' + f2(r.sale) + '</td><td class="n">' + f2(r.lineC) + '</td><td class="n">' + f2(r.lineS) + '</td><td class="n">' + f2(r.profit) + '</td></tr>'
   }).join('');
   var head = day
     ? ('<div>يوم المشتريات: <span dir="ltr">' + esc(R.day || '') + '</span></div>' +
@@ -11638,15 +11643,15 @@ function svBuyReportHTML(R) {
   var note = day
     ? 'بنود الفواتير اللي اترفعت في تاب «رفع الفواتير» في اليوم المختار (يوم الرفع)، بسعر الشراء الفعلي، وسعر البيع بعد إضافة هامش الربح. الفواتير القديمة اللي قبل تحديث الرفع بترجع لتاريخ الفاتورة.'
     : 'الأصناف المطلوب شراؤها بأسعار الشراء (آخر سعر شراء لكل صنف)، وسعر البيع بعد إضافة هامش الربح.';
-  var cols = day ? 5 : 4, span = day ? 9 : 8;
+  var cols = 7, span = 10;
   return '<div class="st">' + sheetHead(ttl,
     head + '<div>هامش الربح: ' + esc(mTxt) + '</div>' +
     '<div>تاريخ الطباعة: <span dir="ltr">' + today + '</span></div>') +
     '<div class="stnote">' + esc(note) + '</div>' +
-    '<table class="sttbl"><thead><tr><th>الصنف</th><th>الكود</th>' + (day ? '<th>المورد</th>' : '') +
-    '<th>الكمية</th><th>سعر الشراء</th><th>إجمالي الشراء</th><th>سعر البيع</th><th>إجمالي البيع</th><th>الربح المتوقع</th></tr></thead><tbody>' +
+    '<table class="sttbl"><thead><tr><th>الصنف</th><th>الكود</th><th>المورد</th>' +
+    '<th>الكمية</th><th>سعر الشراء</th><th>الإضافة</th><th>سعر البيع</th><th>إجمالي الشراء</th><th>إجمالي البيع</th><th>الربح المتوقع</th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="' + span + '" class="c">' + (day ? 'مفيش فواتير مرفوعة في اليوم ده' : 'مفيش أصناف محتاجة شراء في الفترة دي') + '</td></tr>') +
-    '<tr class="tot"><td colspan="' + cols + '" class="c">الإجمالي</td><td class="n">' + f2(R.totC) + '</td><td></td><td class="n">' + f2(R.totS) + '</td><td class="n">' + f2(R.profit) + '</td></tr></tbody></table>' +
+    '<tr class="tot"><td colspan="' + cols + '" class="c">الإجمالي</td><td class="n">' + f2(R.totC) + '</td><td class="n">' + f2(R.totS) + '</td><td class="n">' + f2(R.profit) + '</td></tr></tbody></table>' +
     '<div class="stnote" style="font-weight:700">إجمالي الشراء ' + f2(R.totC) + ' · إجمالي البيع ' + f2(R.totS) + ' · الربح المتوقع ' + f2(R.profit) + '</div>' +
     sigTable({ sig: {} }, 'المدير') + '</div>'
 }
@@ -11670,20 +11675,17 @@ function svXlBuyReport() {
     : [['تقرير مشتريات'], ['الشركة', coName()], ['من', R.from || ''], ['إلى', R.to || ''],
        ['هامش الربح', R.margin.mode == 'amt' ? R.margin.val + ' ج/وحدة' : R.margin.val + '%'],
        ['تاريخ التصدير', xlDateTag()], []];
-  var body = [day
-    ? ['الصنف', 'الكود', 'المورد', 'الكمية', 'سعر الشراء', 'إجمالي الشراء', 'سعر البيع', 'إجمالي البيع', 'الربح المتوقع']
-    : ['الصنف', 'الكود', 'الكمية', 'سعر الشراء', 'إجمالي الشراء', 'سعر البيع', 'إجمالي البيع', 'الربح المتوقع']];
+  var addXl = R.margin.mode == 'amt' ? ('+' + R.margin.val + ' ج') : (R.margin.val + '%');
+  var body = [['الصنف', 'الكود', 'المورد', 'الكمية', 'سعر الشراء', 'الإضافة', 'سعر البيع', 'إجمالي الشراء', 'إجمالي البيع', 'الربح المتوقع']];
   R.rows.forEach(function (r) {
-    body.push(day
-      ? [r.name, r.code, r.sup, xlNum(r.qty), xlNum(r.cost), xlNum(r.lineC), xlNum(r.sale), xlNum(r.lineS), xlNum(r.profit)]
-      : [r.name, r.code, xlNum(r.qty), xlNum(r.cost), xlNum(r.lineC), xlNum(r.sale), xlNum(r.lineS), xlNum(r.profit)])
+    body.push([r.name, r.code, r.sup, xlNum(r.qty), xlNum(r.cost), addXl, xlNum(r.sale), xlNum(r.lineC), xlNum(r.lineS), xlNum(r.profit)])
   });
   body.push([]);
   body.push(['إجمالي الشراء', xlNum(R.totC), 'إجمالي البيع', xlNum(R.totS), 'الربح المتوقع', xlNum(R.profit)]);
   var tag = day ? (R.day || xlDateTag()) : (R.from || xlDateTag());
   xlBookDownload('تقرير-مشتريات-' + tag + '.xlsx',
     [{ name: 'تقرير مشتريات', rows: head.concat(body),
-       widths: day ? [30, 12, 22, 10, 12, 14, 12, 14, 14] : [30, 12, 10, 12, 14, 12, 14, 14] }]);
+       widths: [30, 12, 22, 10, 12, 12, 12, 14, 14, 14] }]);
   try { aud('تصدير تقرير مشتريات', '', '', R.rows.length + ' صنف') } catch (e) { }
 }
 /* فلتر المورد جوه التابين: بتكتب اسمه فيظهر، وفيها «كل الموردين» */
@@ -11937,6 +11939,68 @@ function svCapNote(shown, total) {
     ' صنف — الإجماليات والطباعة والتصدير على الكل. ' +
     '<button class="sm" onclick="svShowAll()">عرض الكل (' + total + ')</button></div>'
 }
+/* ===== تاب المشتريات: سويتش بين «المشتريات المقترحة» و«تقرير مشتريات» =====
+   الاتنين تحت تاب المشتريات نفسه، والتقرير فيه فلتر مورد بيأثر على الصفوف والإجماليات
+   والطباعة والتصدير. */
+function svBuyShell(s) {
+  var b = s.buy || {}; b.sub = b.sub || 'list';
+  var t = function (k, l) { return '<button class="sm' + (b.sub == k ? ' pri' : '') + '" onclick="svBuySubSet(\'' + k + '\')">' + l + '</button>' };
+  return '<div class="card" style="padding:8px 10px"><div class="row" style="gap:6px;align-items:center">' +
+    '<span class="mut" style="font-size:12px">المشتريات</span>' + t('list', 'المشتريات المقترحة') + t('rep', 'تقرير مشتريات') +
+    '</div></div>' +
+    (b.sub == 'rep' ? svViewBuyRep(s) : svViewBuy(s))
+}
+function svBuySubSet(k) { var s = svS(); s.buy = s.buy || {}; s.buy.sub = k; render() }
+/* ===== تقرير مشتريات =====
+   مشتريات يوم (من الفواتير المرفوعة، بيوم الرفع) أو الاحتياج للشراء،
+   وفيه عمود المورد وعمود الإضافة (النسبة أو المبلغ اللي بيتضاف على سعر الشراء). */
+function svViewBuyRep(s) {
+  var o = s.buy || {}; o.from = o.from || svRange('q').from; o.to = o.to || svRange('q').to;
+  o.mode = o.mode || 'day'; o.day = o.day || ymd(new Date());
+  var m = svMargin(), R = svBuyReport(o), day = R.mode == 'day';
+  var shown = svCap(R.rows);
+  var addTxt = function (r) { return m.mode == 'amt' ? ('+' + f2(m.val)) : (f2(m.val) + '%') };
+  var prow = shown.map(function (r) {
+    return '<tr><td>' + esc(r.name) + '</td><td dir="ltr" class="c">' + esc(r.code || '') + '</td>' +
+      '<td>' + esc(r.sup || '') + '</td>' +
+      '<td class="n">' + f2(r.qty) + '</td><td class="n">' + f2(r.cost) + '</td>' +
+      '<td class="n" style="color:#b45309">' + addTxt(r) + '</td>' +
+      '<td class="n b">' + f2(r.sale) + '</td><td class="n">' + f2(r.lineC) + '</td>' +
+      '<td class="n">' + f2(r.lineS) + '</td><td class="n" style="color:#1d7a46">' + f2(r.profit) + '</td></tr>'
+  }).join('');
+  return '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between">' +
+    '<div><label class="mut" style="display:block;font-size:12px">التقرير</label>' +
+    '<select class="spi" onchange="svBuySrcSet(\'mode\',this.value)">' +
+    '<option value="day"' + (day ? ' selected' : '') + '>مشتريات يوم (من الفواتير المرفوعة)</option>' +
+    '<option value="need"' + (!day ? ' selected' : '') + '>الاحتياج للشراء (حد الطلب)</option></select></div>' +
+    (day
+      ? '<div><label class="mut" style="display:block;font-size:12px">اليوم</label>' +
+        '<input class="spi" type="date" style="width:150px" value="' + esc(R.day || '') + '" onchange="svBuySrcSet(\'day\',this.value)"></div>' +
+        '<button class="sm" onclick="svBuySrcSet(\'day\',svToday())">النهاردة</button>'
+      : svRangeBar(o, 'buy')) +
+    svSupFilter(o, 'buy') +
+    '<div class="row" style="gap:8px;align-items:flex-end">' +
+    '<div><label class="mut" style="display:block;font-size:12px">نوع الهامش</label>' +
+    '<select class="spi" onchange="svMarginSet(\'mode\',this.value)">' +
+    '<option value="pct"' + (m.mode == 'pct' ? ' selected' : '') + '>نسبة %</option>' +
+    '<option value="amt"' + (m.mode == 'amt' ? ' selected' : '') + '>مبلغ ثابت للوحدة</option></select></div>' +
+    '<div><label class="mut" style="display:block;font-size:12px">' + (m.mode == 'amt' ? 'المبلغ (ج)' : 'النسبة %') + '</label>' +
+    '<input class="spi n" style="width:100px" dir="ltr" type="number" step="0.01" value="' + esc(m.val) + '" onchange="svMarginSet(\'val\',this.value)"></div>' +
+    '<button class="sm pri" onclick="svPrintBuyReport()">طباعة A4</button>' +
+    '<button class="sm" onclick="svXlBuyReport()">Excel</button>' +
+    '<button class="sm" onclick="svPdfBuyReport()">PDF</button>' +
+    '</div></div>' +
+    '<div class="hint" style="margin-top:6px">' + (day
+      ? 'بنود الفواتير اللي اترفعت في اليوم المختار (يوم الرفع)، بسعر الشراء الفعلي، وعمود «الإضافة» هو اللي بيتضاف على سعر الشراء. الفواتير القديمة قبل التحديث بترجع لتاريخ الفاتورة.'
+      : 'الأصناف المطلوب شراؤها بسعر الشراء، وعمود «الإضافة» هو اللي بيتضاف على سعر الشراء.') + '</div>' +
+    '<div class="row" style="margin-top:6px"><span class="mut">إجمالي الشراء <b>' + f2(R.totC) + '</b> · إجمالي البيع <b>' + f2(R.totS) + '</b> · الربح المتوقع <b style="color:#1d7a46">' + f2(R.profit) + '</b></span></div>' +
+    svCapNote(shown.length, R.rows.length) +
+    '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف</th><th class="c">الكود</th><th>المورد</th>' +
+    '<th class="n">الكمية</th><th class="n">سعر الشراء</th><th class="n">الإضافة</th><th class="n">سعر البيع</th>' +
+    '<th class="n">إجمالي الشراء</th><th class="n">إجمالي البيع</th><th class="n">الربح المتوقع</th></tr></thead><tbody>' +
+    (prow || '<tr><td colspan="10" class="mut">' + (day ? 'مفيش فواتير مرفوعة في اليوم ده — التقرير هيطلع فاضي.' : 'مفيش أصناف محتاجة شراء في الفترة دي — التقرير هيطلع فاضي.') + '</td></tr>') +
+    '</tbody></table></div></div>'
+}
 function svViewTurn(s) {
   var o = s.turn || {}; o.from = o.from || svRange('q').from; o.to = o.to || svRange('q').to;
   var c = svCfg().turn, T = svTurn(o);
@@ -11995,44 +12059,6 @@ function svViewBuy(s) {
     '<div class="kpi"><div class="kpi-l">تحت حد الطلب</div><div class="kpi-v">' + B.cnt.low + ' <span class="mut" style="font-size:12px">صنف · ' + f2(B.val.low) + '</span></div></div>' +
     '<div class="kpi"><div class="kpi-l">مش محتاج</div><div class="kpi-v">' + B.cnt.ok + ' <span class="mut" style="font-size:12px">صنف</span></div></div>' +
     '<div class="kpi"><div class="kpi-l">أيام الفترة</div><div class="kpi-v">' + B.days + '</div></div></div>' +
-    (function () {
-      var m = svMargin(), R = svBuyReport(o), day = R.mode == 'day';
-      var shownR = svCap(R.rows);
-      var prow = shownR.map(function (r) {
-        return '<tr><td>' + esc(r.name) + '</td><td dir="ltr" class="c">' + esc(r.code || '') + '</td>' +
-          (day ? '<td>' + esc(r.sup || '') + '</td>' : '') +
-          '<td class="n">' + f2(r.qty) + '</td><td class="n">' + f2(r.cost) + '</td><td class="n">' + f2(r.lineC) + '</td>' +
-          '<td class="n b">' + f2(r.sale) + '</td><td class="n">' + f2(r.lineS) + '</td><td class="n" style="color:#1d7a46">' + f2(r.profit) + '</td></tr>'
-      }).join('');
-      var span = day ? 9 : 8;
-      return '<div class="card"><div class="hd">تقرير مشتريات (بالهامش)</div>' +
-        '<div class="row" style="flex-wrap:wrap;gap:8px;align-items:flex-end">' +
-        '<div><label class="mut" style="display:block;font-size:12px">التقرير</label>' +
-        '<select class="spi" onchange="svBuySrcSet(\'mode\',this.value)">' +
-        '<option value="day"' + (day ? ' selected' : '') + '>مشتريات يوم (من الفواتير المرفوعة)</option>' +
-        '<option value="need"' + (!day ? ' selected' : '') + '>الاحتياج للشراء (حد الطلب)</option></select></div>' +
-        (day ? '<div><label class="mut" style="display:block;font-size:12px">اليوم</label>' +
-          '<input class="spi" type="date" style="width:150px" value="' + esc(R.day || '') + '" onchange="svBuySrcSet(\'day\',this.value)"></div>' +
-          '<div class="row" style="gap:4px"><button class="sm" onclick="svBuySrcSet(\'day\',svToday())">النهاردة</button></div>' : '') +
-        '<div><label class="mut" style="display:block;font-size:12px">نوع الهامش</label>' +
-        '<select class="spi" onchange="svMarginSet(\'mode\',this.value)">' +
-        '<option value="pct"' + (m.mode == 'pct' ? ' selected' : '') + '>نسبة %</option>' +
-        '<option value="amt"' + (m.mode == 'amt' ? ' selected' : '') + '>مبلغ ثابت للوحدة</option></select></div>' +
-        '<div><label class="mut" style="display:block;font-size:12px">' + (m.mode == 'amt' ? 'المبلغ (ج)' : 'النسبة %') + '</label>' +
-        '<input class="spi n" style="width:100px" dir="ltr" type="number" step="0.01" value="' + esc(m.val) + '" onchange="svMarginSet(\'val\',this.value)"></div>' +
-        '<button class="sm pri" onclick="svPrintBuyReport()">طباعة A4</button>' +
-        '<button class="sm" onclick="svXlBuyReport()">Excel</button>' +
-        '<button class="sm" onclick="svPdfBuyReport()">PDF</button>' +
-        '<span class="mut">إجمالي الشراء <b>' + f2(R.totC) + '</b> · إجمالي البيع <b>' + f2(R.totS) + '</b> · الربح المتوقع <b style="color:#1d7a46">' + f2(R.profit) + '</b></span>' +
-        '</div>' +
-        '<div class="hint" style="margin-top:6px">' + (day
-          ? 'بنود الفواتير اللي اترفعت في اليوم المختار (يوم الرفع)، بسعر الشراء الفعلي، وسعر البيع = سعر الشراء + الهامش. القديمة قبل التحديث بترجع لتاريخ الفاتورة.'
-          : 'الأصناف المطلوب شراؤها بسعر الشراء، وسعر البيع = سعر الشراء + الهامش (نسبة أو مبلغ ثابت لكل وحدة).') + '</div>' +
-        svCapNote(shownR.length, R.rows.length) +
-        '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف</th><th class="c">الكود</th>' + (day ? '<th>المورد</th>' : '') +
-        '<th class="n">الكمية</th><th class="n">سعر الشراء</th><th class="n">إجمالي الشراء</th><th class="n">سعر البيع</th><th class="n">إجمالي البيع</th><th class="n">الربح المتوقع</th></tr></thead><tbody>' +
-        (prow || '<tr><td colspan="' + span + '" class="mut">' + (day ? 'مفيش فواتير مرفوعة في اليوم ده — التقرير هيطلع فاضي.' : 'مفيش أصناف محتاجة شراء في الفترة دي — التقرير هيطلع فاضي.') + '</td></tr>') + '</tbody></table></div></div>'
-    })() +
     '<div class="card"><div class="hd">المشتريات المقترحة (الأهم الأول)</div>' + svCapNote(shownB.length, B.rows.length) +
     '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف</th><th class="c">الكود</th><th class="n">مبيعات</th><th class="n">استهلاك/يوم</th><th class="c">توريد</th><th class="c">أمان</th><th class="n">حد الطلب</th><th class="n">الرصيد</th><th class="n">الكمية المقترحة</th><th class="n">قيمتها</th><th class="c">الحالة</th><th class="n">مرات الشراء</th><th class="n">متوسط الكمية</th><th class="n">كل كام يوم</th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="14" class="mut">مفيش أصناف محتاجة شراء في الفترة دي.</td></tr>') + '</tbody></table></div></div>'
@@ -12096,7 +12122,8 @@ function svView() {
   var body = s.tab == 'uc' ? svViewUc(s)
     : s.tab == 'inv' ? svViewInv(s)
     : s.tab == 'turn' ? svViewTurn(s)
-    : s.tab == 'buy' ? svViewBuy(s)
+    : s.tab == 'buy' ? svBuyShell(s)
+    : s.tab == 'brep' ? svBuyShell(s)
     : svViewUp(s);
   return '<div class="shell" style="display:block"><main class="main">' + svBar(s) + body + '</main></div>'
 }
