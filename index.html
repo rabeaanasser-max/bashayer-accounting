@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v93fcdb51ec";
+var BUILD="vdbc428ebbe";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -8910,6 +8910,11 @@ function ckRefHas(ref,no){
  var rn=ckStrip0(ref),nn=ckStrip0(no);
  if(!rn||!nn)return false;
  return rn.indexOf(nn)>-1||nn.indexOf(rn)>-1}
+/* نفس الأرقام بترتيب مختلف؟ 9764959 / 9674959 — اقتراح بس، مش مطابقة */
+function ckSimNo(a,b){
+ a=ckStrip0(a||'');b=ckStrip0(b||'');
+ if(!a||!b||a===b||a.length!==b.length)return false;
+ return a.split('').sort().join('')===b.split('').sort().join('')}
 function ckMatch(under,bank,meta){
  var reg=(A.cheques||[]),byNo={};
  reg.forEach(function(c){var d=ckStrip0(c.no);if(d)(byNo[d]=byNo[d]||[]).push(c)});
@@ -8941,9 +8946,9 @@ function ckMatch(under,bank,meta){
   w.b={date:last,debit:r2(sum),ref:ref,desc:''};w.moves=live;w.bidx=firstIdx;
   var amtOk=Math.abs(sum-spn(w.u.amount))<=0.02,okD=dueOk(w.u.due,dates,w.u.guess);
   if(amtOk&&okD&&live===1){w.st='collected'}
-  else if(amtOk&&okD){w.st='diff';w.note='رقم الشيك متكرر في البنك ('+live+' حركات) — مراجعة'}
+  else if(amtOk&&okD){w.st='dup';w.note='رقم الشيك متكرر في البنك ('+live+' حركات) — مراجعة'}
   else if(!amtOk){w.st='diff';w.note=(live>1?'فرق مبلغ · '+live+' حركات':'فرق مبلغ')}
-  else{w.st='diff';w.note='البنك حصّل قبل الاستحقاق — مراجعة'}});
+  else{w.st='predue';w.note='البنك حصّل قبل الاستحقاق — مراجعة'}});
  work.forEach(function(w){
   if(w.st)return;
   for(var i=0;i<(bank||[]).length;i++){
@@ -8951,7 +8956,7 @@ function ckMatch(under,bank,meta){
    if(amtEq(bank[i],w.u)&&refHit(bank[i],w.u)){
     used[i]=1;w.b=bank[i];w.bidx=i;w.moves=1;
     if(dueOk(w.u.due,[bank[i].date],w.u.guess)){w.st='collected'}
-    else{w.st='diff';w.note='البنك حصّل قبل الاستحقاق — مراجعة'}
+    else{w.st='predue';w.note='البنك حصّل قبل الاستحقاق — مراجعة'}
     return}}});
  work.forEach(function(w){
   if(w.st)return;
@@ -8960,18 +8965,26 @@ function ckMatch(under,bank,meta){
    if(refHit(bank[i],w.u)){used[i]=1;w.st='diff';w.b=bank[i];w.bidx=i;w.moves=1;w.note='مبلغ مختلف';return}}});
  work.forEach(function(w){
   if(w.st)return;
-  for(var i=0;i<(bank||[]).length;i++){
-   if(used[i])continue;
-   if(amtEq(bank[i],w.u)){used[i]=1;w.st='diff';w.b=bank[i];w.bidx=i;w.moves=1;w.note='مرجع مختلف';return}}});
+  var cand=[];
+  for(var i=0;i<(bank||[]).length;i++){if(!used[i]&&amtEq(bank[i],w.u))cand.push(i)}
+  if(!cand.length)return;
+  var i0=cand[0];used[i0]=1;w.b=bank[i0];w.bidx=i0;w.moves=1;
+  var un=ckStrip0(w.u.no),bn=ckNoFromRef(bank[i0].ref)||'';
+  /* الاقتراح بس لما الأرقام نفسها بترتيب مختلف وفيه مرشح واحد بس */
+  if(ckSimNo(un,bn)&&cand.length===1){w.st='similarno';w.note='أوراق الدفع '+un+' · البنك '+bn}
+  else{w.st='refdiff';w.note='أوراق الدفع '+un+(bn?' · البنك '+bn:' · البنك بلا رقم')+(cand.length>1?' · أكتر من حركة بنفس المبلغ':'')}});
+ var forceM=(ckR().force)||{};
  var rows=work.map(function(w){
   var u=w.u,st=w.st||'open';
+  var frc=forceM[ckStrip0(u.no)]?1:0;
+  if(frc&&w.b){st='collected';w.note='مطابقة يدوية — اعتبرته نفس الشيك'}
   var rg=(byNo[ckStrip0(u.no)]||[])[0]||null;
   var RS=ckResolve(u.name),SM=RS?null:ckSupMatch(u.name);
   var FIN=RS?(RS.ok?RS:null):(SM&&SM.ok?SM:null);
   return{no:u.no,name:u.name,supRaw:u.name,supId:FIN?FIN.id:'',supName:FIN?FIN.name:'',
    supScore:SM?SM.score:1,supAuto:FIN?1:0,supWhy:FIN?'':((RS&&RS.why)||(SM&&SM.why)||''),
    due:u.due,guess:u.guess?1:0,txDate:u.entryDate||'',amount:spn(u.amount),
-   status:st,note:w.note||'',moves:w.moves||0,
+   status:st,note:w.note||'',moves:w.moves||0,forced:frc,
    bankDate:w.b?w.b.date:'',bankAmt:w.b?spn(w.b.debit):0,bankRef:w.b?(w.b.ref||''):'',
    /* ترتيب صف الكشف في ملف البنك — عشان القيود تطلع بنفس ترتيب الرفع */
    bankIdx:(w.bidx==null?-1:w.bidx),
@@ -8984,7 +8997,7 @@ function ckMatch(under,bank,meta){
  var tot=function(arr,f){return r2(arr.reduce(function(s,x){return s+spn(f(x))},0))};
  var collected=rows.filter(function(r){return r.status=='collected'});
  var openRows=rows.filter(function(r){return r.status=='open'});
- var diff=rows.filter(function(r){return r.status=='diff'});
+ var diff=rows.filter(function(r){return r.status!='collected'&&r.status!='open'});
  return{rows:rows,collected:collected,pending:openRows,diff:diff,bankOnly:bankOnly,meta:meta||{},
   totals:{all:tot(rows,function(r){return r.amount}),
    collected:tot(collected,function(r){return r.amount}),
@@ -8997,7 +9010,9 @@ function ckMatch(under,bank,meta){
    notRegistered:rows.filter(function(r){return !r.regId}).length}}}
 /* ---------- الشاشة ---------- */
 function ckRTag(st){
- var M={collected:['متحصل','ok'],open:['مفتوح','warn'],diff:['فرق مبلغ','bad'],overdue:['مفتوح','warn'],notDue:['مفتوح','warn']};
+ var M={collected:['متحصل','ok'],open:['مفتوح','warn'],diff:['فرق مبلغ','bad'],
+  refdiff:['رقم مختلف','bad'],similarno:['رقم متشابه','warn'],dup:['رقم مكرر','warn'],predue:['قبل الاستحقاق','warn'],
+  overdue:['مفتوح','warn'],notDue:['مفتوح','warn']};
  var x=M[st]||['—','mut'];
  return'<span class="tag t-'+x[1]+'">'+x[0]+'</span>'}
 function ckRCard(){
@@ -9026,14 +9041,14 @@ function ckRCard(){
   var pick=rep.rows.filter(function(x){
    if(F=='collected')return x.status=='collected';
    if(F=='open')return x.status=='open';
-   if(F=='diff')return x.status=='diff';
+   if(F=='diff')return x.status!='collected'&&x.status!='open';
    return true});
   var stq=(A.ckState&&A.ckState.cheques)||{};
   var dueOf=function(x){
    var k=ckStrip0(x.no),c=stq[k];
    return{key:k,due:(c&&c.due)?c.due:(x.due||''),guess:(c&&c.dueManual)?0:((c&&c.dueGuess)?1:(x.guess?1:0))}};
   var body=pick.slice().sort(function(a,b){
-   var o={diff:0,open:1,collected:2};
+   var o={diff:0,refdiff:0,similarno:0,dup:0,predue:0,open:1,collected:2};
    return (o[a.status]-o[b.status])||((a.due||'')<(b.due||'')?-1:1)}).map(function(x){
    var D=dueOf(x);
    D.due=ckRowDue(x);
@@ -9072,16 +9087,17 @@ function ckRCard(){
     '<td dir="ltr">'+esc(x.txDate||'')+'</td>'+
     '<td><input class="spi" type="date" style="width:138px" value="'+esc(D.due)+'" onchange="ckDueSet(\''+D.key+'\',this.value)">'+
      (D.guess?' <span class="mut" style="font-size:10px" title="تاريخ متقدّر من البيان — عدّله لو غلط">تقديري</span>':'')+'</td>'+
-    '<td class="n">'+f2(x.amount)+'</td><td>'+ckRTag(x.status)+(x.note?' <span class="mut" style="font-size:11px">'+esc(x.note)+'</span>':'')+'</td>'+
+    '<td class="n">'+f2(x.amount)+'</td><td>'+ckRTag(x.status)+(x.note?' <span class="mut" style="font-size:11px">'+esc(x.note)+'</span>':'')+
+     ((x.status=='similarno'||(x.forced&&x.status=='collected'))?' <button class="sm" style="min-height:22px;padding:1px 6px;font-size:11px" title="الأرقام نفسها بترتيب مختلف — لو ده نفس الشيك اعمله متحصل" onclick="ckrForce(\''+D.key+'\')">'+(x.forced?'إلغاء المطابقة':'ده نفس الشيك؟')+'</button>':'')+'</td>'+
     '<td dir="ltr">'+esc(x.bankDate||'')+'</td><td class="n">'+(x.bankAmt?f2(x.bankAmt):'')+'</td>'+
     '<td dir="ltr">'+esc(x.bankRef||'')+(x.moves>1?' <span class="tag t-mut">'+x.moves+' حركات</span>':'')+'</td>'+
-    '<td>'+(x.regId?(x.regStatus=='collected'?'<span class="tag t-ok">مسجل محصّل</span>':'<span class="tag t-mut">مسجل</span>'):'<span class="tag t-warn">مش مسجل</span>')+'</td></tr>'}).join('');
+    '<td>'+(x.regId?(x.regStatus=='collected'?'<span class="tag t-ok">مسجل محصّل</span>':'<span class="tag t-mut">مسجل</span>'):'<span class="tag t-warn" title="الشيك مش موجود في سجل شيكات البرنامج — بيتسجل لما تأكد التحصيل">مش في السجل</span>')+'</td></tr>'}).join('');
   var chip=function(k,t){return'<button class="sm'+(F==k?' pri':'')+'" onclick="ckrF(\''+k+'\')">'+t+'</button>'};
   det='<div class="row" style="margin-top:8px;flex-wrap:wrap">'+chip('all','الكل ('+rep.totals.nAll+')')+
    chip('collected','متحصل ('+rep.totals.nCollected+')')+chip('open','مفتوح ('+rep.totals.nPending+')')+
    chip('diff','فروقات ('+rep.totals.nDiff+')')+
    '<button class="sm" style="margin-inline-start:auto" onclick="ckrPrintFilter()">تقرير اللي ظاهر</button></div>'+
-   '<div class="sc" style="margin-top:6px"><table class="spt"><thead><tr><th>رقم الشيك</th><th>المورد</th><th>تاريخ المعاملة</th><th>الاستحقاق</th><th>المبلغ</th><th>الحالة</th><th>تاريخ التحصيل</th><th>مبلغ البنك</th><th>مرجع البنك</th><th>عندنا</th></tr></thead><tbody>'+
+   '<div class="sc" style="margin-top:6px"><table class="spt"><thead><tr><th>رقم الشيك</th><th>المورد</th><th>تاريخ المعاملة</th><th>الاستحقاق</th><th>المبلغ</th><th>الحالة</th><th>تاريخ التحصيل</th><th>مبلغ البنك</th><th>مرجع البنك</th><th>سجل الشيكات</th></tr></thead><tbody>'+
    (body||'<tr><td colspan="10" class="mut">مفيش صفوف في الفلتر ده.</td></tr>')+'</tbody></table></div>';
   if(rep.bankOnly.length){
    det+='<div class="hd" style="margin-top:10px">تحصيل في البنك مش معروف مصدره — مفيش شيك بالرقم ده في تقرير التحصيل ('+rep.bankOnly.length+')</div>'+
@@ -9100,7 +9116,7 @@ function ckRCard(){
    (rep?'<button class="sm" onclick="ckrPrint()">طباعة تقرير المقاصة</button>':'')+
    '<button class="sm" onclick="printCkOpen()">تقرير اللي لسه ما اتحصلش</button>'+
    (rep?'<button class="sm" onclick="ckrReset()">مسح</button>':'')+'</div>'+
-  '<div class="hint">بيقرا كشف «أوراق دفع» من النظام (HTML/CSV) وكشف البنك (XLS/XLSX/CSV/HTML). المطابقة بتحتاج التلاتة مع بعض: رقم الشيك + المبلغ + تاريخ الاستحقاق (البنك ما يكونش حصّل قبل الاستحقاق). لو رقم الشيك اتكرر في البنك أو التاريخ مش متوافق، الصف بيتعلّم «مراجعة» وما بيتحولش محصّل. الأسماء بتتنقل من الملف بالحرف، وتاريخ الاستحقاق تقدر تعدّله لكل شيك من الجدول.</div>'+
+  '<div class="hint">بيقرا كشف «أوراق دفع» من النظام (HTML/CSV) وكشف البنك (XLS/XLSX/CSV/HTML). المطابقة بتحتاج التلاتة مع بعض: رقم الشيك + المبلغ + تاريخ الاستحقاق (البنك ما يكونش حصّل قبل الاستحقاق). لو رقم الشيك اتكرر في البنك أو التاريخ مش متوافق، الصف بيتعلّم «مراجعة» وما بيتحولش محصّل. الصف اللي المبلغ فيه واحد والرقم مختلف بيتعلّم «رقم مختلف». ولو الرقمين نفس الأرقام بترتيب مختلف (زي 9764959 و9674959) بيتعلّم «رقم متشابه» وبيظهر زرار «ده نفس الشيك؟» — البرنامج مابيحولوش محصّل لوحده في الحالة دي. عمود «سجل الشيكات» معناه إن الشيك متسجل في سجل شيكات البرنامج، وبيتسجل لوحده لما تأكد التحصيل. الأسماء بتتنقل من الملف بالحرف، وتاريخ الاستحقاق تقدر تعدّله لكل شيك من الجدول.</div>'+
   (r.errs&&r.errs.length?'<ul class="upl">'+r.errs.map(function(e){return'<li>'+esc(e)+'</li>'}).join('')+'</ul>':'')+
   (r.done?'<div class="hint" style="margin-top:6px">آخر مقاصة: اتحصّل '+r.done.n+' شيك بإجمالي '+f2(r.done.tot)+' — '+esc(r.done.at||'')+'</div>':'')+
   (r.merge?'<div class="hint" style="margin-top:6px">تحديث السجل: '+r.merge.added+' شيك جديد · '+r.merge.collected+' بقوا متحصّلين · '+r.merge.changed+' اتغيروا · '+r.merge.same+' زي ما هم</div>':'')+
@@ -9108,6 +9124,13 @@ function ckRCard(){
   head+det+'</div>'}
 /* ---------- أوامر ---------- */
 function ckrF(v){A.ckrF=(v||'all');render()}
+/* «نفس الشيك»: رقم الشيك في أوراق الدفع مختلف عن رقم البنك بس المبلغ واحد — رابي بيأكدها بإيده */
+function ckrForce(k){
+ var r=ckR();r.force=r.force||{};
+ if(r.force[k])delete r.force[k];else r.force[k]=1;
+ if(r.under&&r.bank)r.rep=ckMatch(r.under,r.bank,r.bankMeta||{});
+ try{if(r.rep)ckStateMerge(r.rep.rows)}catch(e){}
+ render()}
 function ckrReset(){A.ckr=ckRBlank();A.ckrF='all';render()}
 function ckrRead(){
  var u=document.getElementById('ckr_u'),b=document.getElementById('ckr_b');
@@ -9139,7 +9162,16 @@ function ckrConfirm(){
  if(!confirm(isEN()?('Collect '+rep.collected.length+' cheques totalling '+f2(rep.totals.collected)+'?'):('تحصيل '+rep.collected.length+' شيك بإجمالي '+f2(rep.totals.collected)+'؟')))return;
  var jobs=[],today=ymd(new Date());
  rep.collected.forEach(function(x){
-  if(!x.regId)return;
+  if(!x.regId){
+   /* الشيك متحصل في البنك ومش في سجل الشيكات — نسجله من كشف أوراق الدفع */
+   var no=ckStrip0(x.no);if(!no)return;
+   if((A.cheques||[]).some(function(z){return ckStrip0(z.no)==no}))return;
+   var nid='q'+Date.now().toString(36)+Math.floor(Math.random()*9999);
+   var nc={id:nid,dir:'out',no:x.no||no,bankName:'',sup:x.supId||'',supName:x.supName||x.name||'',
+    amount:spn(x.amount),issue:x.txDate||'',due:x.due||'',status:'open',fromRec:1,createdAt:Date.now()};
+   A.cheques=A.cheques||[];A.cheques.push(nc);
+   jobs.push(W('cheques/'+nid,nc));
+   x.regId=nid}
   var c=(A.cheques||[]).filter(function(z){return z.id==x.regId})[0];
   if(!c||c.status=='collected')return;
   var stc=ckStOf(x.no);
@@ -9158,6 +9190,7 @@ function ckrConfirm(){
    acc:(rep.meta&&rep.meta.accountNo)||'',from:(rep.meta&&rep.meta.from)||'',to:(rep.meta&&rep.meta.to)||''};
   W('ckrec/'+('r'+Date.now().toString(36)),rec);
   r.done={n:rec.n,tot:rec.tot,at:ymd(new Date())};
+  try{if(r.under&&r.bank)r.rep=ckMatch(r.under,r.bank,r.bankMeta||{})}catch(e){}
   aud('مقاصة شيكات','',rec.acc||'',rec.n+' شيك بإجمالي '+f2(rec.tot));
   render();toast('اتحصل '+rec.n+' شيك');
  },function(){render();toast('في حفظ فشل — جرّب تاني')})}
