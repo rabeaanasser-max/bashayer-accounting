@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="vaa60c07106";
+var BUILD="v0e8693bf7b";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -2898,57 +2898,113 @@ function aud(act,target,targetName,det){
 /* ---------- تحميل ---------- */
 async function loadData(){
  A.loaded=false;render();
+ /* acfg/main بقى للمالك بس (بيانات قديمة ممكن تكون حساسة). القراءة من brand وsettings. */
  try{
-  var cs=await FS.getDoc(FS.doc(DB,'acfg/main'));
-  if(cs.exists()){var c=cs.data()||{};if(c.co)A.co=c.co;if(c.logo)A.logo=c.logo;A.retOrd=(c.retOrd=='before')?'before':'after';
-   if(c.ocrModel)A.ocrModel=c.ocrModel;if(c.ocrEngine)A.ocrEngine=c.ocrEngine;
-   if(c.uplog&&typeof c.uplog=='object')A.uplog=c.uplog;
-   /* أمان: أي مفتاح قديم اتكتب في الإعدادات المشتركة بيتشال فورًا */
-   if(c.ocrKey!==undefined&&c.ocrKey!==null&&c.ocrKey!==''){A.ocrPurged=1;try{W('acfg/main',{ocrKey:FS.deleteField()},true)}catch(e){}}
-   A.ocrKey=ocrKeyLoad()
-   if(c.turnCfg)A.turnCfg=c.turnCfg;if(c.buyCfg)A.buyCfg=c.buyCfg}
+  var cs=await FS.getDoc(FS.doc(DB,'acfg/brand'));
+  if(cs&&cs.exists()){var c=cs.data()||{};if(c.co)A.co=c.co;if(c.logo)A.logo=c.logo}
  }catch(e){}
  try{
+  var st2=await FS.getDoc(FS.doc(DB,'acfg/settings'));
+  if(st2&&st2.exists()){var g=st2.data()||{};
+   if(g.retOrd)A.retOrd=(g.retOrd=='before')?'before':'after';
+   if(g.ocrModel)A.ocrModel=g.ocrModel;if(g.ocrEngine)A.ocrEngine=g.ocrEngine;
+   /* أمان: أي مفتاح قديم اتكتب في الإعدادات المشتركة بيتشال فورًا */
+   if(g.ocrKey!==undefined&&g.ocrKey!==null&&g.ocrKey!==''){A.ocrPurged=1;try{W('acfg/settings',{ocrKey:FS.deleteField()},true)}catch(e){}}
+   if(g.turnCfg)A.turnCfg=g.turnCfg;if(g.buyCfg)A.buyCfg=g.buyCfg}
+ }catch(e){}
+ A.ocrKey=ocrKeyLoad();
+ A.sups=[];A.all={};
+ if(!tabRead('st')){ /* مفيش صلاحية على الموردين: مايحمّلش بياناتهم أصلًا */ }
+ else{
+ try{
   var ss=await FS.getDocs(FS.collection(DB,'sups'));
-  A.sups=[];ss.docs.forEach(function(d){var x=d.data();x.id=d.id;A.sups.push(x)});
+  ss.docs.forEach(function(d){var x=d.data();x.id=d.id;A.sups.push(x)});
   A.sups.sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')});
  }catch(e){A.sups=[];A.err='تعذّر تحميل الموردين ('+(e.code||'')+')'}
  try{
   var st=await FS.getDocs(FS.collection(DB,'supst'));
-  A.all={};st.docs.forEach(function(d){A.all[d.id]=d.data()});
+  st.docs.forEach(function(d){A.all[d.id]=d.data()});
  }catch(e){A.all={}}
+ }
+ A.banks=[];A.btx=[];
+ if(tabRead('bkr')){
  try{
   var bs=await FS.getDocs(FS.collection(DB,'banks'));
-  A.banks=[];bs.docs.forEach(function(d){var x=d.data();x.id=d.id;A.banks.push(x)});
+  bs.docs.forEach(function(d){var x=d.data();x.id=d.id;A.banks.push(x)});
   A.banks.sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')});
  }catch(e){A.banks=[]}
  try{
   var tx=await FS.getDocs(FS.collection(DB,'btx'));
-  A.btx=[];tx.docs.forEach(function(d){var x=d.data();x.id=d.id;A.btx.push(x)});
+  tx.docs.forEach(function(d){var x=d.data();x.id=d.id;A.btx.push(x)});
  }catch(e){A.btx=[]}
+ }
+ A.cheques=[];A.dc=[];A.mtc=[];
+ if(tabRead('ck')){
  try{
   var cq=await FS.getDocs(FS.collection(DB,'cheques'));
-  A.cheques=[];cq.docs.forEach(function(d){var x=d.data();x.id=d.id;A.cheques.push(x)});
+  cq.docs.forEach(function(d){var x=d.data();x.id=d.id;A.cheques.push(x)});
  }catch(e){A.cheques=[]}
+ }
+ if(tabRead('dc')){
  try{
   var dcs=await FS.getDocs(FS.collection(DB,'dc'));
-  A.dc=[];dcs.docs.forEach(function(d){var x=d.data();x.id=d.id;A.dc.push(x)});
+  dcs.docs.forEach(function(d){var x=d.data();x.id=d.id;A.dc.push(x)});
  }catch(e){A.dc=[]}
+ }
+ if(tabRead('mt')){
  try{
   var mtc=await FS.getDocs(FS.collection(DB,'mtc'));
-  A.mtc=[];mtc.docs.forEach(function(d){var x=d.data();x.id=d.id;A.mtc.push(x)});
+  mtc.docs.forEach(function(d){var x=d.data();x.id=d.id;A.mtc.push(x)});
  }catch(e){A.mtc=[]}
+ }
+ /* الإعدادات: brand (اسم الشركة واللوجو) + settings (الحدود وإعدادات التابات) */
+ A.prep=[];A.notes=[];
  try{
-  /* مواعيد تحضير المطالبات بتتخزن جوه acfg/main (مسار مسموح في القواعد) */
-  var pd=await FS.getDoc(FS.doc(DB,'acfg/main'));
-  A.prep=prepFromAcfg(pd&&pd.exists()?pd.data():null);
-  A.notes=(pd&&pd.exists()&&pd.data()&&pd.data().notes)||[];
-  A.mag=(pd&&pd.exists()&&pd.data()&&pd.data().mag)||{full:3000,half:1500,quarter:750};
- }catch(e){A.prep=[]}
+  var bd=await FS.getDoc(FS.doc(DB,'acfg/brand'));
+  var bm=(bd&&bd.exists()&&bd.data())||{};
+  if(bm.co)A.co=bm.co;
+  if(bm.logo)A.logo=bm.logo;
+ }catch(e){}
+ try{
+  var sd=await FS.getDoc(FS.doc(DB,'acfg/settings'));
+  var sm2=(sd&&sd.exists()&&sd.data())||{};
+  A.mag=sm2.mag||{full:3000,half:1500,quarter:750};
+  if(sm2.retOrd!=null)A.retOrd=sm2.retOrd;
+  if(sm2.turnCfg)A.turnCfg=sm2.turnCfg;
+  if(sm2.buyCfg)A.buyCfg=sm2.buyCfg;
+  if(sm2.ocrModel)A.ocrModel=sm2.ocrModel;
+  if(sm2.ocrEngine)A.ocrEngine=sm2.ocrEngine;
+ }catch(e){A.mag=A.mag||{full:3000,half:1500,quarter:750}}
+ /* الملاحظات (خصومات مجدولة): تاب الملاحظات بس */
+ if(tabRead('nt')){
+  try{
+   var nd=await FS.getDoc(FS.doc(DB,'acfg/notes'));
+   A.notes=(nd&&nd.exists()&&(nd.data()||{}).list)||[];
+  }catch(e){A.notes=[]}
+ }
+ /* مواعيد التحضير: تاب تحضير المطالبات بس */
+ if(tabRead('prep')){
+  try{
+   var pp=await FS.getDoc(FS.doc(DB,'acfg/prep'));
+   A.prep=prepFromAcfg({prep:(pp&&pp.exists()&&(pp.data()||{}).map)||{}});
+  }catch(e){A.prep=[]}
+ }
+ /* سجل الرفع: تاب رفع الفواتير بس */
+ if(tabRead('up')){
+  try{
+   var ul=await FS.getDoc(FS.doc(DB,'acfg/uplog'));
+   if(ul&&ul.exists())A.uplog=(ul.data()||{}).log||A.uplog||{};
+  }catch(e){}
+ }
+ A.claims=[];
+ if(tabRead('cl')){
  try{
   var cls=await FS.getDocs(FS.collection(DB,'claims'));
-  A.claims=[];cls.docs.forEach(function(d){var x=d.data();x.id=d.id;A.claims.push(x)});
+  cls.docs.forEach(function(d){var x=d.data();x.id=d.id;A.claims.push(x)});
  }catch(e){A.claims=[]}
+ }
+ A.ckCls={};
+ if(tabRead('ck')){
  try{
   var cks=await FS.getDoc(FS.doc(DB,'ckrec/state'));
   if(cks.exists()){var cd=cks.data()||{};A.ckState={at:cd.at||0,cheques:cd.cheques||{}}}
@@ -2961,14 +3017,17 @@ async function loadData(){
   var dfs=await FS.getDoc(FS.doc(DB,'ckrec/dfsettle'));
   if(dfs.exists()){var dd=dfs.data()||{};A.dfSettle=dd.items||{}}
  }catch(e){}
+ }
  try{await usersLoad()}catch(e){}
+ A.sales=A.sales||{};A.salesLoaded=A.salesLoaded||{};A.counts=A.counts||[];A.itMap=A.itMap||{};
+ if(tabRead('sv')){
  try{
-  A.sales=A.sales||{};A.salesLoaded=A.salesLoaded||{};
   var sm=await FS.getDoc(FS.doc(DB,'acfg/counts'));
   A.counts=(sm&&sm.exists()&&(sm.data()||{}).list)||[];
   var im=await FS.getDoc(FS.doc(DB,'acfg/itemmap'));
   A.itMap=(im&&im.exists()&&(im.data()||{}).map)||{}
  }catch(e){A.counts=A.counts||[];A.itMap=A.itMap||{}}
+ }
  try{ if(typeof permSelfHeal==='function') permSelfHeal() }catch(e){}
  try{ if(await permGate()) return }catch(e){}
  try{ if(typeof permGuardInit==='function')permGuardInit() }catch(e){}
@@ -2982,7 +3041,7 @@ async function loadData(){
  if(!A.from)A.from=A.m+'-01';
  if(!A.to)A.to=spEnd(A.m);
  render();
- if(A.sup&&!A.doc)openStatement(A.sup,A.m,true);
+ if(tabRead('st')&&A.sup&&!A.doc)openStatement(A.sup,A.m,true);
 }
 async function openStatement(sup,m,force){
  if(!sup)return;
@@ -3460,16 +3519,16 @@ function ocrKeySave(v){
  if(!k){toast('اكتب المفتاح الأول');return}
  try{localStorage.setItem(OCR_KEY_STORE,k)}catch(e){toast('تعذّر حفظ المفتاح على الجهاز');return}
  A.ocrKey=k;
- try{W('acfg/main',{ocrKey:FS.deleteField()},true)}catch(e){}
+ try{W('acfg/settings',{ocrKey:FS.deleteField()},true)}catch(e){}
  toast('اتحفظ المفتاح على الجهاز ده بس');render()}
 function ocrKeyClear(){
  A.ocrKey='';
  try{localStorage.removeItem(OCR_KEY_STORE)}catch(e){}
- try{W('acfg/main',{ocrKey:FS.deleteField()},true)}catch(e){}
+ try{W('acfg/settings',{ocrKey:FS.deleteField()},true)}catch(e){}
  toast('اتمسح المفتاح من الجهاز');render()}
-function ocrModelSave(v){A.ocrModel=String(v||'').trim();W('acfg/main',{ocrModel:A.ocrModel},true).then(function(){toast('اتحفظ اسم النموذج')},function(){toast('تعذّر الحفظ')})}
-function ocrEngineSave(e){A.ocrEngine=(e==='local'?'local':'gemini');W('acfg/main',{ocrEngine:A.ocrEngine},true).then(function(){render()},function(){toast('تعذّر الحفظ')})}
-function coSave(v){A.co=String(v||'').trim()||'بشاير هايبر ماركت';W('acfg/main',{co:A.co},true).then(function(){toast('تم حفظ اسم الشركة')},function(){toast('تعذّر حفظ اسم الشركة')})}
+function ocrModelSave(v){A.ocrModel=String(v||'').trim();W('acfg/settings',{ocrModel:A.ocrModel},true).then(function(){toast('اتحفظ اسم النموذج')},function(){toast('تعذّر الحفظ')})}
+function ocrEngineSave(e){A.ocrEngine=(e==='local'?'local':'gemini');W('acfg/settings',{ocrEngine:A.ocrEngine},true).then(function(){render()},function(){toast('تعذّر الحفظ')})}
+function coSave(v){A.co=String(v||'').trim()||'بشاير هايبر ماركت';W('acfg/brand',{co:A.co},true).then(function(){toast('تم حفظ اسم الشركة')},function(){toast('تعذّر حفظ اسم الشركة')})}
 /* ---------- حقول التاريخ: تتكتب بالإيد أو تختار من التقويم ---------- */
 function dtNorm(s){
  var t=String(s==null?'':s).trim();
@@ -3525,7 +3584,7 @@ function logoPick(){
     var x=ctx2d(c);if(!x)return null;x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
     var d=c.toDataURL('image/jpeg',0.85);
     if(d.length>220000){toast('الصورة كبيرة. جرّب صورة أصغر.');return}
-    W('acfg/main',{logo:d},true).then(function(){A.logo=d;render();toast('تم حفظ الشعار')},function(){toast('تعذّر حفظ الشعار')})
+    W('acfg/brand',{logo:d},true).then(function(){A.logo=d;render();toast('تم حفظ الشعار')},function(){toast('تعذّر حفظ الشعار')})
    }catch(e){toast('تعذّر تجهيز الصورة')}
   };
   img.onerror=function(){toast('الملف مش صورة')};
@@ -4255,7 +4314,7 @@ function upSum(){
 function upLogRec(kind,file,rows,extra){
  var r={file:String(file||''),rows:spn(rows),at:Date.now(),by:(A.name||A.uid||''),extra:String(extra||'')};
  A.uplog=A.uplog||{};A.uplog[kind]=r;
- try{W('acfg/main',{uplog:A.uplog},{merge:true}).then(null,function(){})}catch(e){}
+ try{W('acfg/uplog',{log:A.uplog},{merge:true}).then(null,function(){})}catch(e){}
  return r}
 function upLogOf(kind){return ((A.uplog||{})[kind])||null}
 function upLogWhen(r){
@@ -4484,11 +4543,13 @@ function upDet(k){A.up.det=k;render()}
 function upReset(){A.up=upBlank();render()}
 function upEntryOf(d,k,old){
  var items=(d.items||[]).map(function(it){return{c:it.c||'',n:it.n||'',u:it.u||'',q:r2(it.q),p:r2(it.p),t:r2(it.t)}});
+ /* يوم الرفع: بيتثبت مرة واحدة ويفضل مع المستند (بيتستخدم في تقرير مشتريات اليوم) */
+ var upAt=(old&&old.upAt)||Date.now();
  if(d.type=='ret')return{k:k,date:d.date,num:d.num,amt:r2(spn(d.net)),invk:(old&&old.invk)||'',
-  note:(d.typeLabel||'مردود')+(d.store?' · '+d.store:''),src:'up',items:items};
+  note:(d.typeLabel||'مردود')+(d.store?' · '+d.store:''),src:'up',items:items,upAt:upAt};
  var tax=r2(spn(d.tax)),disc=r2(spn(d.disc)),net=r2(spn(d.net));
  return{k:k,date:d.date,num:d.num,grnref:(old&&old.grnref)||'',ex:r2(net-tax+disc),tax:tax,disc:disc,
-  src:'up',docType:d.typeLabel||'',store:d.store||'',items:items}}
+  src:'up',docType:d.typeLabel||'',store:d.store||'',items:items,upAt:upAt}}
 function upConfirm(){
  var u=A.up;
  var sel=(u.plan||[]).filter(function(x){return (x.state=='new'||x.state=='upd')&&u.sel[x.key]});
@@ -4721,7 +4782,7 @@ function retOrdSet(v){
  v=(v=='before')?'before':'after';
  if(retOrd()==v)return;
  A.retOrd=v;
- try{W('acfg/main',{retOrd:v},true)}catch(e){}
+ try{W('acfg/settings',{retOrd:v},true)}catch(e){}
  var n=0,jobs=[];
  Object.keys(A.all||{}).forEach(function(id){
   var d=A.all[id];if(!d||!Array.isArray(d.cds)||!d.cds.length)return;
@@ -5759,7 +5820,7 @@ function magLabel(size){var D=DC16.filter(function(d){return d.k=='mag'})[0]||{o
  var o=(D.opts||[]).filter(function(x){return x[0]==size})[0];return o?o[1]:''}
 function magSave(k,v){
  var m=magList();m[k]=spn(v);A.mag=m;
- W('acfg/main',{mag:m},true).then(function(){render();toast('اتحفظ سعر المجلة')},function(){toast('تعذّر الحفظ')})}
+ W('acfg/settings',{mag:m},true).then(function(){render();toast('اتحفظ سعر المجلة')},function(){toast('تعذّر الحفظ')})}
 function c2SetItem(k,f,v,noRender){
  A.c2=c2Norm(A.c2);
  var it=A.c2.items[k]||{};
@@ -5975,7 +6036,7 @@ function ntSave() {
     month: mon, note: String(s.note || '').trim(),
     at: Date.now(), by: A.uid || '', byName: A.name || '' };
   var L2 = ntList().concat([rec]);
-  W('acfg/main', { notes: L2 }, true).then(function () {
+  W('acfg/notes', { list: L2, at: Date.now(), by: A.uid || '' }, true).then(function () {
     A.notes = L2;
     A.nt = { sup: rec.sup, supName: rec.supName, supQ: rec.supName, name: '', kind: rec.kind, val: 0, base: rec.base || 'gross', month: rec.month, note: '' };
     try { aud('خصم مجدول', rec.sup, rec.month, name + ' — ' + (rec.kind == 'pct' ? f2(val) + '%' : f2(val))) } catch (e) { }
@@ -5989,7 +6050,7 @@ function ntDel(id) {
   if (!rec) return;
   if (!confirm('حذف الخصم المجدول ده؟')) return;
   var L2 = ntList().filter(function (x) { return x.id != id });
-  W('acfg/main', { notes: L2 }, true).then(function () {
+  W('acfg/notes', { list: L2, at: Date.now(), by: A.uid || '' }, true).then(function () {
     A.notes = L2;
     /* نشيله من كشف الشهر لو كان اترحّل */
     try {
@@ -6226,11 +6287,11 @@ function prepFromAcfg(c){
 /* حفظ آمن: لو الحفظ فشل، الشاشة تفضل شغالة */
 function prepSave(id,data,merge,extra){
  try{
-  /* كل المواعيد بتتحفظ في خريطة واحدة جوه acfg/main — مسار مسموح، مفيش حاجة تتعمل deploy */
+  /* كل المواعيد بتتحفظ في خريطة واحدة جوه acfg/prep — مستند بصلاحية تاب تحضير المطالبات */
   var m={};(A.prep||[]).forEach(function(r){if(r&&r.id)m[r.id]=r});
   /* السطر المحذوف مش موجود في A.prep، فلازم يتكتب صريح بعلامة deleted عشان يتمسح من التخزين */
   if(extra&&id)m[id]=extra;
-  return W('acfg/main',{prep:m},{merge:true})||Promise.resolve()}
+  return W('acfg/prep',{map:m},{merge:true})||Promise.resolve()}
  catch(e){return Promise.reject(e)}}
 function prepById(id){return prepAll().filter(function(x){return x.id==id})[0]||null}
 function prepId(sup,from,to){return String(sup)+'__'+String(from)+'__'+String(to)}
@@ -7395,14 +7456,23 @@ function authErrAr(code){
   'auth/unauthorized-continue-uri':'الرابط مش مسموح في إعدادات Firebase'
  }[code]||('تعذّر إتمام العملية'+ (code?(' ('+code+')'):''))}
 /* قائمة المستخدمين بتتخزن في مستند واحد جوه acfg (مجموعة مسموحة في القواعد المنشورة) */
+function profOf(u){
+ return {name:u.name||'',email:u.email||'',role:u.role||'member',status:u.status||'active',
+  perms:u.perms||{},at:u.at||0,lastAt:u.lastAt||0,by:u.by||'',byName:u.byName||'',
+  statusAt:u.statusAt||0,statusBy:u.statusBy||'',statusByName:u.statusByName||''}
+}
 function usersSave(){
  if(!usersDbReady())return Promise.reject({code:'no-db'});
- var doc={list:(A.users||[]).map(function(u){return{id:u.id,name:u.name||'',email:u.email||'',
-  at:u.at||0,lastAt:u.lastAt||0,by:u.by||'',byName:u.byName||'',
-  role:u.role||'member',status:u.status||'active',perms:u.perms||null,
-  statusAt:u.statusAt||0,statusBy:u.statusBy||'',statusByName:u.statusByName||''}}),
+ var jobs=[];
+ (A.users||[]).forEach(function(u){
+  if(!u||!u.id)return;
+  try{jobs.push(FS.setDoc(FS.doc(DB,'users',u.id),profOf(u),{merge:true}))}catch(e){}
+ });
+ /* نسخة في القائمة القديمة: عشان الرجوع يبقى سهل من غير فقد بيانات */
+ var legacy={list:(A.users||[]).map(function(u){return Object.assign({id:u.id},profOf(u))}),
   updatedAt:Date.now(),by:A.uid||''};
- return W('acfg/users',doc)}
+ jobs.push(W('acfg/users',legacy).then(null,function(){}));
+ return Promise.all(jobs)}
 /* تسجيل المستخدم اللي داخل حاليًا في القائمة — عشان يبان واسمه يظهر في السجل */
 function userTouchMe(){
  if(!A.uid||!usersDbReady())return;
@@ -7411,12 +7481,19 @@ function userTouchMe(){
  var rec={name:nm,email:String(A.email||(cur&&cur.email)||''),at:(cur&&cur.at)||Date.now(),
   lastAt:Date.now(),by:(cur&&cur.by)||A.uid,byName:(cur&&cur.byName)||A.name||''};
  if(!cur){
-   /* أول مستخدم في البرنامج = المالك */
-   var hasOwner=(A.users||[]).some(function(u){return u.role=='owner'});
-   rec.role=hasOwner?'member':'owner';rec.status='active';
-   if(!hasOwner)rec.perms=Object.assign({},PERM_ALL);
+   /* مفيش ترقية تلقائية: أي سجل جديد بيبدأ عضو بدون صلاحيات.
+      المالك بيتسجل من permSelfHeal بهوية OWNER_UID، أو بيتضاف من المالك نفسه. */
+   rec.role='member';rec.status='active';rec.perms={};
+   /* المالك الموثّق بس هو اللي سجله بيتكتب مالك */
+   if(typeof meIsOwner==='function'&&meIsOwner()){rec.role='owner';rec.perms=Object.assign({},PERM_ALL);}
   }
   var changed=!cur||cur.name!=rec.name||cur.email!=rec.email;
+ if(!meIsOwner()){
+  /* العضو ما بيكتبش قائمة المستخدمين — بيحدّث آخر دخول في ملفه هو بس */
+  if(cur)cur.lastAt=Date.now();
+  try{FS.setDoc(FS.doc(DB,'users',A.uid),{lastAt:Date.now()},{merge:true}).then(null,function(){})}catch(e){}
+  return
+ }
  if(changed){
   if(cur){for(var k in rec)cur[k]=rec[k]}else{A.users=A.users||[];A.users.push(Object.assign({id:A.uid},rec))}
   try{usersSave().then(null,function(){})}catch(e){}
@@ -7425,15 +7502,80 @@ function userTouchMe(){
 async function usersLoad(){
  A.users=[];
  if(!usersDbReady())return;
- try{
-  var us=await FS.getDoc(FS.doc(DB,'acfg/users'));
-  if(us&&us.exists()){var dd=us.data()||{};(dd.list||[]).forEach(function(x){if(x&&x.id)A.users.push(x)})}
- }catch(e){}
+ var owner=false;
+ try{owner=(typeof meIsOwner==='function')&&meIsOwner()}catch(e){}
+ if(owner){
+  /* المالك بيقرا كل ملفات المستخدمين */
+  try{
+   var q=await FS.getDocs(FS.collection(DB,'users'));
+   if(q&&q.forEach)q.forEach(function(d){var v=d.data()||{};A.users.push(Object.assign({id:d.id},profOf(v)))});
+  }catch(e){}
+ }else if(A.uid){
+  /* أي حساب بيقرا ملفه هو بس */
+  try{
+   var me=await FS.getDoc(FS.doc(DB,'users',A.uid));
+   if(me&&me.exists())A.users.push(Object.assign({id:A.uid},profOf(me.data()||{})));
+  }catch(e){}
+ }
+ if(!A.users.length){
+  /* رجوع للقائمة القديمة: قبل الترحيل أو لو القواعد القديمة لسه منشورة */
+  try{
+   var us=await FS.getDoc(FS.doc(DB,'acfg/users'));
+   if(us&&us.exists()){var dd=us.data()||{};(dd.list||[]).forEach(function(x){if(x&&x.id)A.users.push(x)})}
+  }catch(e){}
+ }
  try{userTouchMe()}catch(e){}
+}
+/* ترحيل لمرة واحدة: القائمة القديمة → ملف لكل مستخدم. المالك بس، والقائمة القديمة بتفضل زي ما هي */
+async function permMigrate(){
+ if(typeof meIsOwner==='function'&&!meIsOwner()){toast('الترحيل للمالك بس');return}
+ if(!usersDbReady()){toast('الاتصال مش جاهز');return}
+ if(!(A.users||[]).length){toast('مفيش مستخدمين للترحيل');return}
+ var n=0,fails=0;
+ for(var i=0;i<A.users.length;i++){
+  var u=A.users[i];if(!u||!u.id)continue;
+  /* الترحيل مايديش مالك من سجل قديم، وما بيفعّلش أي موظف:
+     المالك بيتحدد بمعرّفه الموثّق، وأي حساب تاني بيتوقف «بانتظار الموافقة»
+     لحد ما المالك يراجع صلاحياته ويدوس «موافقة». */
+  var pr=profOf(u);
+  var own=isOwnerUid(u.id);
+  pr.role=own?'owner':'member';
+  pr.status=own?'active':'pending';
+  if(!own)pr.perms=u.perms||{};
+  u.role=pr.role;u.status=pr.status;   /* الشاشة تعرض «بانتظار الموافقة» على طول */
+  try{await FS.setDoc(FS.doc(DB,'users',u.id),pr,{merge:true});n++}
+  catch(e){fails++}
+ }
+ /* فصل بيانات حساسة كانت في الإعدادات العامة (الكل بيقراها) لمستندات بصلاحية تابها */
+ var moved=0;
+ try{
+  var m=await FS.getDoc(FS.doc(DB,'acfg/main'));
+  if(m&&m.exists()){
+   var md=m.data()||{};
+   var br={},st={};
+   ['co','logo'].forEach(function(k){if(md[k]!==undefined)br[k]=md[k]});
+   ['mag','retOrd','turnCfg','buyCfg','ocrModel','ocrEngine'].forEach(function(k){if(md[k]!==undefined)st[k]=md[k]});
+   if(Object.keys(br).length){try{await FS.setDoc(FS.doc(DB,'acfg/brand'),br,{merge:true});moved++}catch(e){}}
+   if(Object.keys(st).length){try{await FS.setDoc(FS.doc(DB,'acfg/settings'),st,{merge:true});moved++}catch(e){}}
+   if(md.notes){try{await FS.setDoc(FS.doc(DB,'acfg/notes'),{list:md.notes,at:Date.now(),by:A.uid},{merge:true});moved++}catch(e){}}
+   if(md.prep){try{await FS.setDoc(FS.doc(DB,'acfg/prep'),{map:md.prep,at:Date.now(),by:A.uid},{merge:true});moved++}catch(e){}}
+   if(md.uplog){try{await FS.setDoc(FS.doc(DB,'acfg/uplog'),{log:md.uplog,at:Date.now(),by:A.uid},{merge:true});moved++}catch(e){}}
+   if(moved){
+    /* main بيتفضّى من كل حاجة: البيانات الحساسة والقديمة مايفضلش فيها حاجة تتقرا */
+    var clear={};
+    ['notes','prep','uplog','co','logo','mag','retOrd','turnCfg','buyCfg','ocrModel','ocrEngine','ocrKey'].forEach(function(k){clear[k]=FS.deleteField()});
+    try{await FS.setDoc(FS.doc(DB,'acfg/main'),clear,{merge:true})}catch(e){}
+   }
+  }
+ }catch(e){}
+ try{aud('ترحيل المستخدمين','','',n+' مستخدم · '+moved+' مستند')}catch(e){}
+ toast('اترحّل '+n+' مستخدم (بانتظار الموافقة)'+(moved?(' · اتأمن '+moved+' مستند'):'')+(fails?(' — '+fails+' فشل'):''));
+ render()
 }
 /* ---------- إضافة مستخدم ---------- */
 function usrSet(f,v){A.usrForm=A.usrForm||{};A.usrForm[f]=v}
 async function userCreate(){
+ if(typeof meIsOwner==='function'&&!meIsOwner()){toast('إدارة المستخدمين للمالك بس');return}
  var f=A.usrForm||{};
  var name=String(f.name||'').trim(),email=String(f.email||'').trim().toLowerCase(),pw=String(f.pw||'');
  if(!userEmailOk(email)){toast('اكتب إيميل صحيح');return}
@@ -7466,6 +7608,7 @@ async function userCreate(){
  toast('اتضاف المستخدم '+rec.name+' — يدخل بالإيميل وكلمة السر');
  render()}
 function userReset(uid){
+ if(typeof meIsOwner==='function'&&!meIsOwner()){toast('إدارة المستخدمين للمالك بس');return}
  var u=userFind(uid);if(!u||!u.email){toast('مفيش إيميل للمستخدم ده');return}
  if(!confirm('هيبعت رابط إعادة تعيين كلمة السر على '+u.email+' — نكمل؟'))return;
  try{
@@ -7534,13 +7677,14 @@ function usersView() {
   var f = A.usrForm || {};
   var L = usersList();
   var me = meRec();
-  var canManage = me ? (me.role == 'owner') : true;
+  var canManage = (typeof meIsOwner === 'function') ? meIsOwner() : false;
   var d = permDraftInit('');
   var rows = L.map(function (u) {
     var self = (u.id == A.uid), st = usrStatus(u);
     var acts = '';
     if (canManage && !self) {
       acts += '<button class="sm" onclick="permEditOpen(\'' + esc(u.id) + '\')">الصلاحيات</button> ';
+      if (st == 'pending') acts += '<button class="sm pri" onclick="userSetStatus(\'' + esc(u.id) + '\',\'active\')">موافقة</button> ';
       if (st == 'active') acts += '<button class="sm" onclick="userSetStatus(\'' + esc(u.id) + '\',\'suspended\')">إيقاف</button> ';
       else acts += '<button class="sm" onclick="userSetStatus(\'' + esc(u.id) + '\',\'active\')">تفعيل</button> ';
       if (st != 'revoked') acts += '<button class="sm no" onclick="userSetStatus(\'' + esc(u.id) + '\',\'revoked\')">إلغاء</button> '+
@@ -7584,6 +7728,11 @@ function usersView() {
     activeOwners().length + ' مالك نشط</span></div></div>' +
     (A.denied ? '<div class="card warnc">' + esc(A.denied) + '</div>' : '') +
     addCard + editCard +
+    (canManage ? ('<div class="card"><div class="hd">ملفات المستخدمين</div>' +
+      '<div class="hint">الصلاحيات بقت محفوظة لكل حساب في ملفه هو، والقواعد الجديدة بتقراها من هناك. ' +
+      'لو لسه ما عملتش الترحيل، اضغط الزرار مرة واحدة — القائمة القديمة بتفضل زي ما هي للرجوع.</div>' +
+      '<div class="row" style="margin-top:8px"><button class="sm pri" onclick="permMigrate()">ترحيل المستخدمين للملفات الجديدة</button>' +
+      '<span class="mut" style="font-size:12px">معرّف حسابك: <b dir="ltr">' + esc(String(A.uid || '')) + '</b></span></div></div>') : '') +
     '<div class="card"><div class="hd">المستخدمون (' + L.length + ')</div><div class="sc"><table class="spt sptw"><thead><tr>' +
     '<th>الاسم</th><th>الإيميل</th><th>الصلاحيات</th><th class="c">الحالة</th><th class="c">آخر دخول</th><th></th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="6" class="mut">مفيش مستخدمين مسجلين لسه.</td></tr>') +
@@ -7602,6 +7751,16 @@ var PERM_TABS = [
  ['pp', 'القيود'], ['rep', 'تقارير'], ['usr', 'المستخدمون']
 ];
 var PERM_LBL = { edit: 'تعديل', view: 'مشاهدة', none: 'ممنوع' };
+/* ===== هوية المالك الموثّقة =====
+   OWNER_UID = معرّف حساب المالك من Firebase (Authentication ← Users ← User UID).
+   مالك واحد بس، وده المرجع الوحيد للملكية:
+   - مفيش مالك بالإيميل (إيميل الحساب مش إثبات ملكية).
+   - مفيش مالك بـ «دور مالك» مكتوب في البيانات (أي حد يقدر يكتبه لو القواعد سايبة).
+   - مفيش ترقية تلقائية، ومفيش مالك بالاستنتاج.
+   لو فاضي: مفيش مالك، والبرنامج بيقفل التعديل للكل وبيقول للمستخدم معرّف حسابه عشان يتحط هنا. */
+var OWNER_UID = 'XA9gORbsFQR4oyHguaoc6RetExE3';   /* معرّف حساب رابي الموثّق من Firebase Authentication */
+function ownerUid() { return String(OWNER_UID || '').trim() }
+function isOwnerUid(uid) { return !!uid && !!ownerUid() && String(uid) == ownerUid() }
 var PERM_ALL = {};
 (function () { for (var i = 0; i < PERM_TABS.length; i++) PERM_ALL[PERM_TABS[i][0]] = 'edit' })();
 function permTabName(k) { for (var i = 0; i < PERM_TABS.length; i++) if (PERM_TABS[i][0] == k) return PERM_TABS[i][1]; return k }
@@ -7611,20 +7770,18 @@ function usrStatus(u) {
   if (u && u.role == 'owner') return 'active';   /* المالك مش بيتوقف ولا بيتلغى */
   return (u && u.status) ? u.status : 'active'
 }
-/* المالك: السجل بيقول مالك، أو مفيش سجل، أو مفيش مالك متسجل خالص (فشل التعرف = كل الصلاحيات) */
+/* المالك: هوية موثّقة (OWNER_UID) أو سجل نشط مكتوب فيه مالك.
+   مفيش سجل / قراءة فشلت / مفيش مالك متسجل = ممنوع (fail-closed) — مش مالك. */
 function meIsOwner() {
-  var u = meRec();
-  if (!u) return true;
-  if (u.role == 'owner') return true;
-  var owners = (A.users || []).filter(function (x) { return x && x.role == 'owner' });
-  if (!owners.length) return true;
-  return false
+  var uid = String(A.uid || '');
+  if (!uid) return false;
+  return isOwnerUid(uid)          /* الهوية الموثّقة بس — مفيش أي مسار تاني */
 }
-function mePerms() { var u = meRec(); if (!u) return PERM_ALL; if (meIsOwner()) return PERM_ALL; return u.perms || {} }
+function mePerms() { if (meIsOwner()) return PERM_ALL; var u = meRec(); return (u && u.perms) || {} }
 function permOf(tab) {
   if (meIsOwner()) return 'edit';
   var u = meRec();
-  if (!u) return 'edit';                       /* أول تشغيل قبل ما القايمة توصل */
+  if (!u) return 'none';                       /* مفيش سجل = ممنوع (مش تعديل) */
   if (usrStatus(u) != 'active') return 'none';
   var p = u.perms || {}, has = false;
   for (var k in p) { if (p[k]) { has = true; break } }
@@ -7633,12 +7790,14 @@ function permOf(tab) {
   if (p[tab] == null) return tab == 'dash' ? 'view' : 'none';
   return permNorm(p[tab]);
 }
-/* تصحيح ذاتي عند الدخول: لو مفيش مالك نشط، اللي داخل بيبقى مالك بكل الصلاحيات */
+/* تسجيل المالك الموثّق بس: لو الحساب اللي داخل هو OWNER_UID ولسه مالوش سجل مالك،
+   بيتكتب له سجل مالك. أي حساب تاني ما بياخدش مالك أبدًا مهما كان حال السجل. */
 function permSelfHeal() {
   if (!A.uid || !A.users) return false;
-  var owners = (A.users || []).filter(function (u) { return u && u.role == 'owner' && usrStatus(u) == 'active' });
-  if (owners.length) return false;
-  var me = meRec(), changed = false;
+  if (!isOwnerUid(A.uid)) return false;
+  var me0 = meRec();
+  if (me0 && me0.role == 'owner' && usrStatus(me0) == 'active') return false;
+  var me = me0, changed = false;
   if (me) {
     me.role = 'owner'; me.status = 'active'; me.perms = Object.assign({}, PERM_ALL);
     me.healedAt = Date.now(); changed = true;
@@ -7651,22 +7810,39 @@ function permSelfHeal() {
   return changed
 }
 function canView(tab) { return permOf(tab) != 'none' }
+/* قراءة بيانات تاب من جهة البرنامج — نفس شرط القواعد بالظبط */
+function tabRead(tab) { return permOf(tab) != 'none' }
 function canEdit(tab) { return permOf(tab) == 'edit' }
-function roNow() { return !canEdit(A.nav) }
+/* «مشاهدة فقط» للتاب اللي عليه مشاهدة بس — التاب الممنوع شاشته «مش مسموح» */
+function roNow() { return permOf(A.nav) == 'view' }
 function permFirstAllowed() {
   for (var i = 0; i < PERM_TABS.length; i++) if (canView(PERM_TABS[i][0])) return PERM_TABS[i][0];
   return 'dash'
 }
+/* رسالة الرفض: بتفرّق بين «مفيش صلاحية» و«مفيش سجل» و«مفيش مالك متسجل» */
+function permDenyMsg() {
+  if (meIsOwner()) return '';
+  if (!meRec()) {
+    return 'حسابك مش متسجل في قائمة المستخدمين — كلّم صاحب الحساب يضيفك بصلاحياتك.' +
+      '<br><span class="mut" style="font-size:12px">معرّف حسابك: ' + esc(String(A.uid || '')) + '</span>'
+  }
+  if (!activeOwners().length) {
+    return 'مفيش مالك متسجل في البرنامج — التعديل مقفول للكل لحد ما يتحدد حساب المالك.' +
+      '<br><span class="mut" style="font-size:12px">معرّف حسابك: ' + esc(String(A.uid || '')) + '</span>'
+  }
+  return 'حسابك مالوش صلاحية على «' + esc(permTabName(A.nav)) + '». كلّم صاحب الحساب لو محتاجها.'
+}
 function permDeniedView() {
   return '<div class="shell" style="display:block"><main class="main">' +
    '<div class="card"><div class="hd">مش مسموح</div>' +
-   '<div class="hint">حسابك مالوش صلاحية على «' + esc(permTabName(A.nav)) + '». كلّم صاحب الحساب لو محتاجها.</div>' +
+   '<div class="hint">' + permDenyMsg() + '</div>' +
    (permOf('dash') != 'none' ? '<div class="row" style="margin-top:8px"><button class="sm pri" onclick="setNav(\'dash\')">الرئيسية</button></div>' : '') +
    '</div></main></div>'
 }
 /* ---------- حالة المستخدمين ---------- */
 function usrStatusTag(u) {
   var st = usrStatus(u);
+  if (st == 'pending') return '<span class="tag t-warn">بانتظار الموافقة</span>';
   if (st == 'suspended') return '<span class="tag t-warn">موقوف</span>';
   if (st == 'revoked') return '<span class="tag t-bad">ملغي</span>';
   return '<span class="tag t-ok">نشط</span>';
@@ -7696,6 +7872,7 @@ function userSaveRec(u) {
   return usersSave()
 }
 function userSetStatus(uid, st) {
+  if (!meIsOwner()) { toast('إدارة المستخدمين للمالك بس'); return }
   var u = userFind(uid); if (!u) return;
   if (uid == A.uid) { toast('مش ممكن توقف أو تلغي حسابك إنت'); return }
   if (u.role == 'owner' && st != 'active') { toast('حساب المالك مش بيتوقف ولا بيتلغي — صلاحياته كاملة دايماً'); return }
@@ -7709,6 +7886,7 @@ function userSetStatus(uid, st) {
   }, function () { toast('تعذّر الحفظ — جرّب تاني') })
 }
 function userSetRole(uid, role) {
+  if (!meIsOwner()) { toast('إدارة المستخدمين للمالك بس'); return }
   var u = userFind(uid); if (!u) return;
   if (u.role == 'owner' && role != 'owner') { toast('دور المالك مش بيتغيّر — صلاحياته كاملة دايماً'); return }
   if (uid == A.uid && role != 'owner') { toast('مش ممكن تشيل صلاحية المالك عن حسابك'); return }
@@ -7717,6 +7895,7 @@ function userSetRole(uid, role) {
   userSaveRec(u).then(function () { toast('اتحفظت الصلاحية'); render() }, function () { toast('تعذّر الحفظ') })
 }
 function userSetPerm(uid, tab, v) {
+  if (!meIsOwner()) { toast('إدارة المستخدمين للمالك بس'); return }
   var u = userFind(uid); if (!u) return;
   if (u.role == 'owner') { toast('صلاحيات المالك مش بتتغيّر — كاملة دايماً'); return }
   u.perms = u.perms || {};
@@ -7724,6 +7903,7 @@ function userSetPerm(uid, tab, v) {
   userSaveRec(u).then(function () { render() }, function () { toast('تعذّر الحفظ') })
 }
 function userPermsAll(uid, mode) {
+  if (!meIsOwner()) { toast('إدارة المستخدمين للمالك بس'); return }
   var u = userFind(uid); if (!u) return;
   if (u.role == 'owner') { toast('صلاحيات المالك مش بتتغيّر — كاملة دايماً'); return }
   u.perms = u.perms || {};
@@ -7733,7 +7913,12 @@ function userPermsAll(uid, mode) {
 /* ---------- بوابة الدخول: الموقوف والملغي مايدخلوش ---------- */
 async function permGate() {
   var u = meRec();
-  if (!u) return false;                       /* أول مستخدم: بيتسجل مالك تلقائي */
+  if (meIsOwner()) return false;              /* المالك الموثّق أو المسجل مالك */
+  if (!u) {                                   /* مفيش سجل: مفيش دخول (مش مالك تلقائي) */
+    A.denied = 'حسابك مش متسجل في قائمة المستخدمين — كلّم صاحب الحساب يضيفك.';
+    try { await FB.A.signOut(AUTH) } catch (e) { }
+    return true
+  }
   if (u.role == 'owner') return false;        /* المالك مش بيتقفل أبداً */
   if (usrStatus(u) == 'active') { return false }
   var msg = usrStatus(u) == 'revoked'
@@ -7799,6 +7984,16 @@ var PERM_TABS = [
  ['pp', 'القيود'], ['rep', 'تقارير'], ['usr', 'المستخدمون']
 ];
 var PERM_LBL = { edit: 'تعديل', view: 'مشاهدة', none: 'ممنوع' };
+/* ===== هوية المالك الموثّقة =====
+   OWNER_UID = معرّف حساب المالك من Firebase (Authentication ← Users ← User UID).
+   مالك واحد بس، وده المرجع الوحيد للملكية:
+   - مفيش مالك بالإيميل (إيميل الحساب مش إثبات ملكية).
+   - مفيش مالك بـ «دور مالك» مكتوب في البيانات (أي حد يقدر يكتبه لو القواعد سايبة).
+   - مفيش ترقية تلقائية، ومفيش مالك بالاستنتاج.
+   لو فاضي: مفيش مالك، والبرنامج بيقفل التعديل للكل وبيقول للمستخدم معرّف حسابه عشان يتحط هنا. */
+var OWNER_UID = 'XA9gORbsFQR4oyHguaoc6RetExE3';   /* معرّف حساب رابي الموثّق من Firebase Authentication */
+function ownerUid() { return String(OWNER_UID || '').trim() }
+function isOwnerUid(uid) { return !!uid && !!ownerUid() && String(uid) == ownerUid() }
 var PERM_ALL = {};
 (function () { for (var i = 0; i < PERM_TABS.length; i++) PERM_ALL[PERM_TABS[i][0]] = 'edit' })();
 function permTabName(k) { for (var i = 0; i < PERM_TABS.length; i++) if (PERM_TABS[i][0] == k) return PERM_TABS[i][1]; return k }
@@ -7808,20 +8003,18 @@ function usrStatus(u) {
   if (u && u.role == 'owner') return 'active';   /* المالك مش بيتوقف ولا بيتلغى */
   return (u && u.status) ? u.status : 'active'
 }
-/* المالك: السجل بيقول مالك، أو مفيش سجل، أو مفيش مالك متسجل خالص (فشل التعرف = كل الصلاحيات) */
+/* المالك: هوية موثّقة (OWNER_UID) أو سجل نشط مكتوب فيه مالك.
+   مفيش سجل / قراءة فشلت / مفيش مالك متسجل = ممنوع (fail-closed) — مش مالك. */
 function meIsOwner() {
-  var u = meRec();
-  if (!u) return true;
-  if (u.role == 'owner') return true;
-  var owners = (A.users || []).filter(function (x) { return x && x.role == 'owner' });
-  if (!owners.length) return true;
-  return false
+  var uid = String(A.uid || '');
+  if (!uid) return false;
+  return isOwnerUid(uid)          /* الهوية الموثّقة بس — مفيش أي مسار تاني */
 }
-function mePerms() { var u = meRec(); if (!u) return PERM_ALL; if (meIsOwner()) return PERM_ALL; return u.perms || {} }
+function mePerms() { if (meIsOwner()) return PERM_ALL; var u = meRec(); return (u && u.perms) || {} }
 function permOf(tab) {
   if (meIsOwner()) return 'edit';
   var u = meRec();
-  if (!u) return 'edit';                       /* أول تشغيل قبل ما القايمة توصل */
+  if (!u) return 'none';                       /* مفيش سجل = ممنوع (مش تعديل) */
   if (usrStatus(u) != 'active') return 'none';
   var p = u.perms || {}, has = false;
   for (var k in p) { if (p[k]) { has = true; break } }
@@ -7830,12 +8023,14 @@ function permOf(tab) {
   if (p[tab] == null) return tab == 'dash' ? 'view' : 'none';
   return permNorm(p[tab]);
 }
-/* تصحيح ذاتي عند الدخول: لو مفيش مالك نشط، اللي داخل بيبقى مالك بكل الصلاحيات */
+/* تسجيل المالك الموثّق بس: لو الحساب اللي داخل هو OWNER_UID ولسه مالوش سجل مالك،
+   بيتكتب له سجل مالك. أي حساب تاني ما بياخدش مالك أبدًا مهما كان حال السجل. */
 function permSelfHeal() {
   if (!A.uid || !A.users) return false;
-  var owners = (A.users || []).filter(function (u) { return u && u.role == 'owner' && usrStatus(u) == 'active' });
-  if (owners.length) return false;
-  var me = meRec(), changed = false;
+  if (!isOwnerUid(A.uid)) return false;
+  var me0 = meRec();
+  if (me0 && me0.role == 'owner' && usrStatus(me0) == 'active') return false;
+  var me = me0, changed = false;
   if (me) {
     me.role = 'owner'; me.status = 'active'; me.perms = Object.assign({}, PERM_ALL);
     me.healedAt = Date.now(); changed = true;
@@ -7848,22 +8043,39 @@ function permSelfHeal() {
   return changed
 }
 function canView(tab) { return permOf(tab) != 'none' }
+/* قراءة بيانات تاب من جهة البرنامج — نفس شرط القواعد بالظبط */
+function tabRead(tab) { return permOf(tab) != 'none' }
 function canEdit(tab) { return permOf(tab) == 'edit' }
-function roNow() { return !canEdit(A.nav) }
+/* «مشاهدة فقط» للتاب اللي عليه مشاهدة بس — التاب الممنوع شاشته «مش مسموح» */
+function roNow() { return permOf(A.nav) == 'view' }
 function permFirstAllowed() {
   for (var i = 0; i < PERM_TABS.length; i++) if (canView(PERM_TABS[i][0])) return PERM_TABS[i][0];
   return 'dash'
 }
+/* رسالة الرفض: بتفرّق بين «مفيش صلاحية» و«مفيش سجل» و«مفيش مالك متسجل» */
+function permDenyMsg() {
+  if (meIsOwner()) return '';
+  if (!meRec()) {
+    return 'حسابك مش متسجل في قائمة المستخدمين — كلّم صاحب الحساب يضيفك بصلاحياتك.' +
+      '<br><span class="mut" style="font-size:12px">معرّف حسابك: ' + esc(String(A.uid || '')) + '</span>'
+  }
+  if (!activeOwners().length) {
+    return 'مفيش مالك متسجل في البرنامج — التعديل مقفول للكل لحد ما يتحدد حساب المالك.' +
+      '<br><span class="mut" style="font-size:12px">معرّف حسابك: ' + esc(String(A.uid || '')) + '</span>'
+  }
+  return 'حسابك مالوش صلاحية على «' + esc(permTabName(A.nav)) + '». كلّم صاحب الحساب لو محتاجها.'
+}
 function permDeniedView() {
   return '<div class="shell" style="display:block"><main class="main">' +
    '<div class="card"><div class="hd">مش مسموح</div>' +
-   '<div class="hint">حسابك مالوش صلاحية على «' + esc(permTabName(A.nav)) + '». كلّم صاحب الحساب لو محتاجها.</div>' +
+   '<div class="hint">' + permDenyMsg() + '</div>' +
    (permOf('dash') != 'none' ? '<div class="row" style="margin-top:8px"><button class="sm pri" onclick="setNav(\'dash\')">الرئيسية</button></div>' : '') +
    '</div></main></div>'
 }
 /* ---------- حالة المستخدمين ---------- */
 function usrStatusTag(u) {
   var st = usrStatus(u);
+  if (st == 'pending') return '<span class="tag t-warn">بانتظار الموافقة</span>';
   if (st == 'suspended') return '<span class="tag t-warn">موقوف</span>';
   if (st == 'revoked') return '<span class="tag t-bad">ملغي</span>';
   return '<span class="tag t-ok">نشط</span>';
@@ -7893,6 +8105,7 @@ function userSaveRec(u) {
   return usersSave()
 }
 function userSetStatus(uid, st) {
+  if (!meIsOwner()) { toast('إدارة المستخدمين للمالك بس'); return }
   var u = userFind(uid); if (!u) return;
   if (uid == A.uid) { toast('مش ممكن توقف أو تلغي حسابك إنت'); return }
   if (u.role == 'owner' && st != 'active') { toast('حساب المالك مش بيتوقف ولا بيتلغي — صلاحياته كاملة دايماً'); return }
@@ -7906,6 +8119,7 @@ function userSetStatus(uid, st) {
   }, function () { toast('تعذّر الحفظ — جرّب تاني') })
 }
 function userSetRole(uid, role) {
+  if (!meIsOwner()) { toast('إدارة المستخدمين للمالك بس'); return }
   var u = userFind(uid); if (!u) return;
   if (u.role == 'owner' && role != 'owner') { toast('دور المالك مش بيتغيّر — صلاحياته كاملة دايماً'); return }
   if (uid == A.uid && role != 'owner') { toast('مش ممكن تشيل صلاحية المالك عن حسابك'); return }
@@ -7914,6 +8128,7 @@ function userSetRole(uid, role) {
   userSaveRec(u).then(function () { toast('اتحفظت الصلاحية'); render() }, function () { toast('تعذّر الحفظ') })
 }
 function userSetPerm(uid, tab, v) {
+  if (!meIsOwner()) { toast('إدارة المستخدمين للمالك بس'); return }
   var u = userFind(uid); if (!u) return;
   if (u.role == 'owner') { toast('صلاحيات المالك مش بتتغيّر — كاملة دايماً'); return }
   u.perms = u.perms || {};
@@ -7921,6 +8136,7 @@ function userSetPerm(uid, tab, v) {
   userSaveRec(u).then(function () { render() }, function () { toast('تعذّر الحفظ') })
 }
 function userPermsAll(uid, mode) {
+  if (!meIsOwner()) { toast('إدارة المستخدمين للمالك بس'); return }
   var u = userFind(uid); if (!u) return;
   if (u.role == 'owner') { toast('صلاحيات المالك مش بتتغيّر — كاملة دايماً'); return }
   u.perms = u.perms || {};
@@ -7930,7 +8146,12 @@ function userPermsAll(uid, mode) {
 /* ---------- بوابة الدخول: الموقوف والملغي مايدخلوش ---------- */
 async function permGate() {
   var u = meRec();
-  if (!u) return false;                       /* أول مستخدم: بيتسجل مالك تلقائي */
+  if (meIsOwner()) return false;              /* المالك الموثّق أو المسجل مالك */
+  if (!u) {                                   /* مفيش سجل: مفيش دخول (مش مالك تلقائي) */
+    A.denied = 'حسابك مش متسجل في قائمة المستخدمين — كلّم صاحب الحساب يضيفك.';
+    try { await FB.A.signOut(AUTH) } catch (e) { }
+    return true
+  }
   if (u.role == 'owner') return false;        /* المالك مش بيتقفل أبداً */
   if (usrStatus(u) == 'active') { return false }
   var msg = usrStatus(u) == 'revoked'
@@ -10726,6 +10947,37 @@ function svManualNew() {
   s.prev.push({ date: A.to || ymd(new Date()), no: '', cust: '', lines: [{ n: '', c: '', q: 0, p: 0, t: 0 }] });
   render()
 }
+/* ===== كاش الرسمة الواحدة: نفس الحساب مايتكررش مرتين في الشاشة الواحدة =====
+   بيتفضّى في أول كل render، فالبيانات ما بتقدمش أبدًا. */
+var SV_MEM = {}, SV_ALLIDX = { f: '', v: null };
+function svMemClear() { SV_MEM = {} }
+function svCfgStamp() { return JSON.stringify([A.turnCfg || 0, A.buyCfg || 0]) }
+function svMemo(k, fn) {
+  /* البصمة جوه المفتاح: أي تغيير في حجم البيانات بيلغي الكاش فورًا */
+  var kk = svDataStamp() + '#' + k;
+  if (!(kk in SV_MEM)) SV_MEM[kk] = fn();
+  return SV_MEM[kk]
+}
+/* بصمة البيانات: بتتغير مع أي إضافة/حذف، فقائمة الأصناف بتتحدث لوحدها */
+function svDataStamp() {
+  /* بصمة رخيصة: عدد الموردين والفواتير وفواتير المبيعات والجرد وخريطة الأصناف.
+     مش بتلف على بنود الفواتير — عشان تفضل أسرع من الحساب نفسه. */
+  var nSup = 0, nInv = 0;
+  Object.keys(A.all || {}).forEach(function (k) {
+    var d = A.all[k]; if (!d || !d.inv) return;
+    nSup++; nInv += d.inv.length
+  });
+  var nSale = 0, ms = Object.keys(A.sales || {});
+  ms.forEach(function (m) { nSale += (A.sales[m] || []).length });
+  return [nSup, nInv, nSale, (A.counts || []).length,
+    Object.keys((A.sv && A.sv.map) || {}).length].join('/')
+}
+/* فهرس كل الأصناف (لقوايم الاختيار) — بيتحسب مرة ويتخزن */
+function svAllIdx() {
+  var f = svDataStamp();
+  if (SV_ALLIDX.f !== f) SV_ALLIDX = { f: f, v: _svPurchIdx({}) };
+  return SV_ALLIDX.v
+}
 function svPost() {
   var s = svS(); if (!s.prev || !s.prev.length) { toast('مفيش بنود للترحيل'); return }
   var byM = {}, n = 0, skip = 0;
@@ -10755,7 +11007,7 @@ function svPost() {
   }, function () { toast('تعذّر الحفظ — جرّب تاني') })
 }
 /* ---------- فهرس الشراء (نفس مصدر المطالبة) ---------- */
-function svPurchIdx(o) {
+function _svPurchIdx(o) {
   o = o || {};
   var idx = {};
   Object.keys(A.all || {}).forEach(function (k) {
@@ -10781,6 +11033,7 @@ function svPurchIdx(o) {
   Object.keys(idx).forEach(function (k) { var e = idx[k]; if (!(e.lastPrice > 0) && e.qty > 0) e.lastPrice = r2(e.val / e.qty) });
   return idx
 }
+function svPurchIdx(o) { o = o || {}; return svMemo('p|' + (o.from || '') + '|' + (o.to || '') + '|' + (o.sup || '') + '|' + (o.item || ''), function () { return _svPurchIdx(o) }) }
 function svNameIdx(idx) {
   var m = {};
   Object.keys(idx).forEach(function (k) {
@@ -10790,7 +11043,7 @@ function svNameIdx(idx) {
   return m
 }
 /* ---------- المبيعات في الفترة ---------- */
-function svSalesLines(o) {
+function _svSalesLines(o) {
   o = o || {};
   var out = [], ms = Object.keys(A.sales || {});
   ms.forEach(function (m) {
@@ -10808,6 +11061,7 @@ function svSalesLines(o) {
   });
   return out
 }
+function svSalesLines(o) { o = o || {}; return svMemo('s|' + (o.from || '') + '|' + (o.to || '') + '|' + (o.item || ''), function () { return _svSalesLines(o) }) }
 /* ---------- تقرير أندر كوست ---------- */
 function svUnderCost(o) {
   o = o || {};
@@ -10849,7 +11103,7 @@ function svCountByKind(period, kind) {
   });
   return L.length ? L[L.length - 1] : null
 }
-function svStock(o) {
+function _svStock(o) {
   o = o || {};
   var per = o.period || (o.from ? String(o.from).slice(0, 7) : svMonth());
   var from = o.from || (per + '-01');
@@ -10899,6 +11153,7 @@ function svStock(o) {
     openC: openC, closeC: closeC, period: perFrom, from: from, to: to, noOpen: !openC, noClose: !closeC
   }
 }
+function svStock(o) { o = o || {}; return svMemo('k|' + (o.period || '') + '|' + (o.from || '') + '|' + (o.to || '') + '|' + (o.sup || '') + '|' + (o.item || ''), function () { return _svStock(o) }) }
 /* ---------- الجرد: مستقل بتاريخ ---------- */
 function svCounts() { if (!A.counts) A.counts = []; return A.counts }
 function svCountGet(id) {
@@ -10958,7 +11213,7 @@ function svCntRows(rows) {
   return out
 }
 function svCntLink(rows) {
-  var idx = svPurchIdx({}), nm = svNameIdx(idx);
+  var idx = svAllIdx(), nm = svNameIdx(idx);
   (rows || []).forEach(function (r) {
     var k = String(r.c || '').trim() ? svKey(r.n, r.c) : '';
     if (k && idx[k]) { r.key = k; r.state = 'ok'; r.why = ''; return }
@@ -11158,7 +11413,7 @@ function svCfg() {
 }
 function svCfgSave() {
   var c = svCfg();
-  W('acfg/main', { turnCfg: c.turn, buyCfg: c.buy }, true).then(null, function () { toast('تعذّر حفظ الإعدادات') })
+  W('acfg/settings', { turnCfg: c.turn, buyCfg: c.buy }, true).then(null, function () { toast('تعذّر حفظ الإعدادات') })
 }
 function svTurnSet(k, v) { var c = svCfg(); c.turn[k] = spn(v); svCfgSave(); render() }
 function svBuySet(k, v) { var c = svCfg(); c.buy[k] = spn(v); svCfgSave(); render() }
@@ -11184,7 +11439,7 @@ function svStockMap(o) {
   return { map: m, R: R }
 }
 /* ---------- دوران الأصناف ---------- */
-function svTurn(o) {
+function _svTurn(o) {
   var per = o.period || svMonth();
   var from = o.from || (per + '-01'), to = o.to || spEnd(per);
   var days = svDaysBetween(from, to);
@@ -11210,13 +11465,14 @@ function svTurn(o) {
   rows.forEach(function (r) { sum[r.cls].n++; sum[r.cls].v = r2(sum[r.cls].v + r.value) });
   return { rows: rows, sum: sum, days: days, from: from, to: to }
 }
+function svTurn(o) { o = o || {}; return svMemo('t|' + svCfgStamp() + '|' + (o.period || '') + '|' + (o.from || '') + '|' + (o.to || '') + '|' + (o.sup || '') + '|' + (o.item || ''), function () { return _svTurn(o) }) }
 function svClsTag(c) {
   if (c == 'fast') return '<span class="tag t-ok">سريع</span>';
   if (c == 'dead') return '<span class="tag t-bad">راكد</span>';
   return '<span class="tag t-warn">متوسط</span>'
 }
 /* ---------- المشتريات (يشتري إيه) ---------- */
-function svBuy(o) {
+function _svBuy(o) {
   var per = o.period || svMonth();
   var from = o.from || (per + '-01'), to = o.to || spEnd(per);
   var days = svDaysBetween(from, to);
@@ -11245,6 +11501,7 @@ function svBuy(o) {
   rows.forEach(function (r) { cnt[r.st]++; val[r.st] = r2(val[r.st] + r.sugVal) });
   return { rows: rows, cnt: cnt, val: val, days: days, from: from, to: to }
 }
+function svBuy(o) { o = o || {}; return svMemo('b|' + svCfgStamp() + '|' + (o.period || '') + '|' + (o.from || '') + '|' + (o.to || '') + '|' + (o.sup || '') + '|' + (o.item || '') + '|' + (o.needOnly ? 1 : 0), function () { return _svBuy(o) }) }
 function svBuyTag(s) {
   if (s == 'out') return '<span class="tag t-bad">خلص تماماً</span>';
   if (s == 'low') return '<span class="tag t-warn">تحت حد الطلب</span>';
@@ -11294,6 +11551,8 @@ function svMargin() {
   if (c.margin == null) c.margin = 15;
   return { mode: c.marginMode, val: spn(c.margin) }
 }
+function svToday() { return ymd(new Date()) }
+function svBuySrcSet(k, v) { var s = svS(); s.buy = s.buy || {}; s.buy[k] = v; render() }
 function svMarginSet(k, v) {
   var c = svCfg().buy;
   if (k == 'mode') c.marginMode = (v == 'amt' ? 'amt' : 'pct');
@@ -11305,7 +11564,50 @@ function svSalePrice(cost) {
   return m.mode == 'amt' ? r2(spn(cost) + m.val) : r2(spn(cost) * (1 + m.val / 100))
 }
 /* تقرير المشتريات: الأصناف المطلوب شراؤها بأسعار الشراء + سعر البيع بالهامش */
+/* مشتريات يوم: بنود الفواتير المرفوعة (تاب رفع الفواتير) اللي تاريخها اليوم المختار */
+function svDayPurch(day) {
+  day = String(day || '');
+  var idx = {}, totC = 0, nInv = 0, sups = [];
+  Object.keys(A.all || {}).forEach(function (k) {
+    var d = A.all[k]; if (!d || !d.inv) return;
+    d.inv.forEach(function (r) {
+      /* يوم الرفع لو متسجل (المستندات الجديدة)، وإلا تاريخ الفاتورة (القديمة) */
+      var dOf = r.upAt ? ymd(new Date(r.upAt)) : String(r.date || '');
+      if (dOf != day) return;
+      nInv++;
+      if (d.name && sups.indexOf(d.name) < 0) sups.push(d.name);
+      (r.items || []).forEach(function (it) {
+        var key = svKey(it.n, it.c); if (!key) return;
+        var q = spn(it.q), p = spn(it.p);
+        if (!(q > 0)) return;
+        var e = idx[key] || (idx[key] = { key: key, name: it.n || '', code: it.c || '', qty: 0, val: 0, sup: d.name || '' });
+        e.qty = r2(e.qty + q); e.val = r2(e.val + q * p);
+        if (!e.name && it.n) e.name = it.n;
+      })
+    })
+  });
+  var rows = Object.keys(idx).map(function (k) {
+    var e = idx[k];
+    e.cost = e.qty > 0 ? r2(e.val / e.qty) : 0;
+    return e
+  }).sort(function (a, b) { return b.val - a.val });
+  return { rows: rows, totC: r2(rows.reduce(function (a, r) { return a + r.val }, 0)), nInv: nInv, sups: sups, day: day }
+}
+function svDayReport(day) {
+  var D = svDayPurch(day), rows = [], totC = 0, totS = 0;
+  D.rows.forEach(function (r) {
+    var cost = spn(r.cost), sale = svSalePrice(cost), qty = spn(r.qty);
+    var lineC = r2(qty * cost), lineS = r2(qty * sale);
+    totC = r2(totC + lineC); totS = r2(totS + lineS);
+    rows.push({ name: r.name, code: r.code, sup: r.sup, qty: qty, cost: cost, sale: sale, st: '',
+      lineC: lineC, lineS: lineS, profit: r2(lineS - lineC) })
+  });
+  return { mode: 'day', rows: rows, totC: totC, totS: totS, profit: r2(totS - totC),
+    day: D.day, nInv: D.nInv, sups: D.sups, margin: svMargin() }
+}
 function svBuyReport(o) {
+  o = o || {};
+  if ((o.mode || 'day') == 'day') return svDayReport(o.day || ymd(new Date()));
   var B = svBuy(o), rows = [], totC = 0, totS = 0;
   B.rows.forEach(function (r) {
     if (!(r.sug > 0.004)) return;
@@ -11317,23 +11619,34 @@ function svBuyReport(o) {
       lineC: lineC, lineS: lineS, profit: r2(lineS - lineC)
     })
   });
-  return { rows: rows, totC: totC, totS: totS, profit: r2(totS - totC), from: B.from, to: B.to, days: B.days, margin: svMargin() }
+  return { mode: 'need', rows: rows, totC: totC, totS: totS, profit: r2(totS - totC), from: B.from, to: B.to, days: B.days, margin: svMargin() }
 }
 function svBuyReportHTML(R) {
-  var m = R.margin, mTxt = m.mode == 'amt' ? ('مبلغ ثابت ' + f2(m.val) + ' ج على كل وحدة') : ('نسبة ' + f2(m.val) + '%');
+  var m = R.margin, day = R.mode == 'day';
+  var mTxt = m.mode == 'amt' ? ('مبلغ ثابت ' + f2(m.val) + ' ج على كل وحدة') : ('نسبة ' + f2(m.val) + '%');
+  var ttl = day ? ('تقرير مشتريات يوم <span dir="ltr">' + esc(R.day || '') + '</span>') : 'تقرير مشتريات';
   var rows = R.rows.map(function (r) {
     return '<tr><td>' + esc(r.name) + '</td><td dir="ltr">' + esc(r.code || '') + '</td>' +
+      (day ? '<td>' + esc(r.sup || '') + '</td>' : '') +
       '<td class="n">' + f2(r.qty) + '</td><td class="n">' + f2(r.cost) + '</td><td class="n">' + f2(r.lineC) + '</td>' +
       '<td class="n">' + f2(r.sale) + '</td><td class="n">' + f2(r.lineS) + '</td><td class="n">' + f2(r.profit) + '</td></tr>'
   }).join('');
-  return '<div class="st">' + sheetHead('تقرير مشتريات',
-    '<div>الفترة: من <span dir="ltr">' + esc(R.from || '') + '</span> إلى <span dir="ltr">' + esc(R.to || '') + '</span></div>' +
-    '<div>هامش الربح: ' + esc(mTxt) + '</div>' +
+  var head = day
+    ? ('<div>يوم المشتريات: <span dir="ltr">' + esc(R.day || '') + '</span></div>' +
+       '<div>الموردين: ' + esc((R.sups || []).join(' · ') || '—') + '</div>')
+    : ('<div>الفترة: من <span dir="ltr">' + esc(R.from || '') + '</span> إلى <span dir="ltr">' + esc(R.to || '') + '</span></div>');
+  var note = day
+    ? 'بنود الفواتير اللي اترفعت في تاب «رفع الفواتير» في اليوم المختار (يوم الرفع)، بسعر الشراء الفعلي، وسعر البيع بعد إضافة هامش الربح. الفواتير القديمة اللي قبل تحديث الرفع بترجع لتاريخ الفاتورة.'
+    : 'الأصناف المطلوب شراؤها بأسعار الشراء (آخر سعر شراء لكل صنف)، وسعر البيع بعد إضافة هامش الربح.';
+  var cols = day ? 5 : 4, span = day ? 9 : 8;
+  return '<div class="st">' + sheetHead(ttl,
+    head + '<div>هامش الربح: ' + esc(mTxt) + '</div>' +
     '<div>تاريخ الطباعة: <span dir="ltr">' + today + '</span></div>') +
-    '<div class="stnote">الأصناف المطلوب شراؤها بأسعار الشراء (آخر سعر شراء لكل صنف)، وسعر البيع بعد إضافة هامش الربح.</div>' +
-    '<table class="sttbl"><thead><tr><th>الصنف</th><th>الكود</th><th>الكمية</th><th>سعر الشراء</th><th>إجمالي الشراء</th><th>سعر البيع</th><th>إجمالي البيع</th><th>الربح المتوقع</th></tr></thead><tbody>' +
-    (rows || '<tr><td colspan="8" class="c">مفيش أصناف محتاجة شراء في الفترة دي</td></tr>') +
-    '<tr class="tot"><td colspan="4" class="c">الإجمالي</td><td class="n">' + f2(R.totC) + '</td><td></td><td class="n">' + f2(R.totS) + '</td><td class="n">' + f2(R.profit) + '</td></tr></tbody></table>' +
+    '<div class="stnote">' + esc(note) + '</div>' +
+    '<table class="sttbl"><thead><tr><th>الصنف</th><th>الكود</th>' + (day ? '<th>المورد</th>' : '') +
+    '<th>الكمية</th><th>سعر الشراء</th><th>إجمالي الشراء</th><th>سعر البيع</th><th>إجمالي البيع</th><th>الربح المتوقع</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="' + span + '" class="c">' + (day ? 'مفيش فواتير مرفوعة في اليوم ده' : 'مفيش أصناف محتاجة شراء في الفترة دي') + '</td></tr>') +
+    '<tr class="tot"><td colspan="' + cols + '" class="c">الإجمالي</td><td class="n">' + f2(R.totC) + '</td><td></td><td class="n">' + f2(R.totS) + '</td><td class="n">' + f2(R.profit) + '</td></tr></tbody></table>' +
     '<div class="stnote" style="font-weight:700">إجمالي الشراء ' + f2(R.totC) + ' · إجمالي البيع ' + f2(R.totS) + ' · الربح المتوقع ' + f2(R.profit) + '</div>' +
     sigTable({ sig: {} }, 'المدير') + '</div>'
 }
@@ -11343,31 +11656,64 @@ function svPrintBuyReport() {
 }
 function svPdfBuyReport() {
   var R = svBuyReport(svS().buy || {});
-  pdfSheetHTML(svBuyReportHTML(R), 'تقرير-مشتريات-' + (R.from || xlDateTag()) + '.pdf', 'تقرير مشتريات')
+  var tag = R.mode == 'day' ? (R.day || xlDateTag()) : (R.from || xlDateTag());
+  pdfSheetHTML(svBuyReportHTML(R), 'تقرير-مشتريات-' + tag + '.pdf',
+    R.mode == 'day' ? ('تقرير مشتريات ' + R.day) : 'تقرير مشتريات')
 }
 function svXlBuyReport() {
-  var R = svBuyReport(svS().buy || {});
-  var head = [['تقرير مشتريات'], ['الشركة', coName()], ['من', R.from || ''], ['إلى', R.to || ''],
-    ['هامش الربح', R.margin.mode == 'amt' ? R.margin.val + ' ج/وحدة' : R.margin.val + '%'],
-    ['تاريخ التصدير', xlDateTag()], []];
-  var body = [['الصنف', 'الكود', 'الكمية', 'سعر الشراء', 'إجمالي الشراء', 'سعر البيع', 'إجمالي البيع', 'الربح المتوقع']];
+  var R = svBuyReport(svS().buy || {}), day = R.mode == 'day';
+  var head = day
+    ? [['تقرير مشتريات يوم', R.day || ''], ['الشركة', coName()],
+       ['الموردين', (R.sups || []).join(' · ') || '—'],
+       ['هامش الربح', R.margin.mode == 'amt' ? R.margin.val + ' ج/وحدة' : R.margin.val + '%'],
+       ['تاريخ التصدير', xlDateTag()], []]
+    : [['تقرير مشتريات'], ['الشركة', coName()], ['من', R.from || ''], ['إلى', R.to || ''],
+       ['هامش الربح', R.margin.mode == 'amt' ? R.margin.val + ' ج/وحدة' : R.margin.val + '%'],
+       ['تاريخ التصدير', xlDateTag()], []];
+  var body = [day
+    ? ['الصنف', 'الكود', 'المورد', 'الكمية', 'سعر الشراء', 'إجمالي الشراء', 'سعر البيع', 'إجمالي البيع', 'الربح المتوقع']
+    : ['الصنف', 'الكود', 'الكمية', 'سعر الشراء', 'إجمالي الشراء', 'سعر البيع', 'إجمالي البيع', 'الربح المتوقع']];
   R.rows.forEach(function (r) {
-    body.push([r.name, r.code, xlNum(r.qty), xlNum(r.cost), xlNum(r.lineC), xlNum(r.sale), xlNum(r.lineS), xlNum(r.profit)])
+    body.push(day
+      ? [r.name, r.code, r.sup, xlNum(r.qty), xlNum(r.cost), xlNum(r.lineC), xlNum(r.sale), xlNum(r.lineS), xlNum(r.profit)]
+      : [r.name, r.code, xlNum(r.qty), xlNum(r.cost), xlNum(r.lineC), xlNum(r.sale), xlNum(r.lineS), xlNum(r.profit)])
   });
   body.push([]);
   body.push(['إجمالي الشراء', xlNum(R.totC), 'إجمالي البيع', xlNum(R.totS), 'الربح المتوقع', xlNum(R.profit)]);
-  xlBookDownload('تقرير-مشتريات-' + (R.from || xlDateTag()) + '.xlsx',
-    [{ name: 'تقرير مشتريات', rows: head.concat(body), widths: [30, 12, 10, 12, 14, 12, 14, 14] }]);
+  var tag = day ? (R.day || xlDateTag()) : (R.from || xlDateTag());
+  xlBookDownload('تقرير-مشتريات-' + tag + '.xlsx',
+    [{ name: 'تقرير مشتريات', rows: head.concat(body),
+       widths: day ? [30, 12, 22, 10, 12, 14, 12, 14, 14] : [30, 12, 10, 12, 14, 12, 14, 14] }]);
   try { aud('تصدير تقرير مشتريات', '', '', R.rows.length + ' صنف') } catch (e) { }
 }
-/* فلتر المورد جوه التابين */
+/* فلتر المورد جوه التابين: بتكتب اسمه فيظهر، وفيها «كل الموردين» */
+function svSupName(id) {
+  var h = (A.sups || []).filter(function (x) { return x.id == id })[0];
+  return h ? String(h.name || '') : ''
+}
+function svSupPick(v, which) {
+  var t = upNorm(v), id = '';
+  if (t && t != upNorm('كل الموردين')) {
+    var list = (A.sups || []).filter(function (x) { return x && x.name });
+    var hit = list.filter(function (x) { return upNorm(x.name) == t })[0];
+    if (!hit) hit = list.filter(function (x) { return upNorm(x.name).indexOf(t) == 0 })[0];
+    if (!hit) hit = list.filter(function (x) { return upNorm(x.name).indexOf(t) > -1 })[0];
+    if (!hit) { toast('مفيش مورد بالاسم ده — اختار من اللي بيظهر'); render(); return }
+    id = hit.id
+  }
+  svSetRange(which, 'sup', id)
+}
 function svSupFilter(o, which) {
-  var sups = (A.sups || []).map(function (x) {
-    return '<option value="' + esc(x.id) + '"' + (o.sup == x.id ? ' selected' : '') + '>' + esc(x.name || '') + '</option>'
+  var list = (A.sups || []).map(function (x) {
+    return '<option value="' + esc(x.name || '') + '"></option>'
   }).join('');
-  return '<div style="flex:0 1 210px"><label class="mut" style="display:block;font-size:12px">المورد</label>' +
-    '<select class="spi" style="width:100%" onchange="svSetRange(\'' + which + '\',\'sup\',this.value)">' +
-    '<option value="">كل الموردين</option>' + sups + '</select></div>'
+  var cur = o.sup ? svSupName(o.sup) : 'كل الموردين';
+  var dl = 'svdl_' + which;
+  return '<div style="flex:0 1 240px"><label class="mut" style="display:block;font-size:12px">المورد</label>' +
+    '<input class="spi" style="width:100%" list="' + dl + '" value="' + esc(cur) + '" placeholder="اكتب اسم المورد أو «كل الموردين»"' +
+    ' onchange="svSupPick(this.value,\'' + which + '\')"' +
+    ' onkeydown="if(event.key===\'Enter\'){event.preventDefault();svSupPick(this.value,\'' + which + '\')}">' +
+    '<datalist id="' + dl + '"><option value="كل الموردين"></option>' + list + '</datalist></div>'
 }
 
 /* ---------- الشاشة ---------- */
@@ -11380,7 +11726,7 @@ function svFilters(o, withItem) {
   var sups = (A.sups || []).map(function (x) { return '<option value="' + esc(x.id) + '"' + (o.sup == x.id ? ' selected' : '') + '>' + esc(x.name || '') + '</option>' }).join('');
   var it = '';
   if (withItem) {
-    var idx = svPurchIdx({}), opts = Object.keys(idx).map(function (k) { return idx[k] }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar') });
+    var idx = svAllIdx(), opts = Object.keys(idx).map(function (k) { return idx[k] }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar') });
     it = '<div style="flex:1 1 230px"><label class="mut" style="display:block;font-size:12px">الصنف</label>' +
       '<select class="spi" style="width:100%" onchange="svFilter(\'item\',this.value)"><option value="">كل الأصناف</option>' +
       opts.map(function (e) { return '<option value="' + esc(e.key) + '"' + (o.item == e.key ? ' selected' : '') + '>' + esc(e.name || svKeyLabel(e.key)) + (e.code ? ' · ' + esc(e.code) : '') + '</option>' }).join('') + '</select></div>'
@@ -11449,7 +11795,7 @@ function svViewUc(s) {
       '<td class="n">' + f2(r.q) + '</td><td class="n">' + f2(r.p) + '</td><td class="n">' + f2(r.cost) + '</td>' +
       '<td class="n">' + f2(r.diff) + '</td><td class="n b" style="color:#b91c1c">' + f2(r.loss) + '</td></tr>'
   }).join('');
-  var idxAll = svPurchIdx({}), allOpts = Object.keys(idxAll).map(function (k) { return idxAll[k] }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar') }).slice(0, 500);
+  var idxAll = svAllIdx(), allOpts = Object.keys(idxAll).map(function (k) { return idxAll[k] }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar') }).slice(0, 500);
   var un = R.unsure.map(function (u) {
     return '<tr><td>' + esc(u.n) + '</td><td dir="ltr" class="c">' + esc(u.c || '') + '</td><td class="n">' + f2(u.q) + '</td><td class="n">' + f2(u.p) + '</td>' +
       '<td class="mut" style="font-size:11px">' + esc(u.why) + '</td>' +
@@ -11485,13 +11831,13 @@ function svViewInv(s) {
   var mos = (function () { var a = monthsList().slice(0, 18); if (a.indexOf(per) < 0) a.unshift(per); return a })().map(function (m) {
     return '<option value="' + m + '"' + (m == per ? ' selected' : '') + '>' + m + '</option>'
   }).join('');
-  var allOpts = (function () { var idx = svPurchIdx({}); return Object.keys(idx).map(function (k) { return idx[k] }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar') }).slice(0, 500) })();
+  var allOpts = (function () { var idx = svAllIdx(); return Object.keys(idx).map(function (k) { return idx[k] }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar') }).slice(0, 500) })();
   var pv = '';
   if (s.cntPrev) {
     var okN = s.cntPrev.rows.filter(function (r) { return r.state == 'ok' }).length;
     var pr = s.cntPrev.rows.map(function (r, i) {
       var ok = r.state == 'ok';
-      var sel = ok ? '<span class="tag t-ok">' + esc((svPurchIdx({})[r.key] || {}).name || svKeyLabel(r.key)) + '</span>'
+      var sel = ok ? '<span class="tag t-ok">' + esc((svAllIdx()[r.key] || {}).name || svKeyLabel(r.key)) + '</span>'
         : '<select class="spi" style="width:210px" onchange="svCntPrevKey(' + i + ',this.value)"><option value="">اختار الصنف الصح</option>' +
         allOpts.map(function (e) { return '<option value="' + esc(e.key) + '">' + esc(e.name || svKeyLabel(e.key)) + (e.code ? ' · ' + esc(e.code) : '') + '</option>' }).join('') + '</select>';
       return '<tr><td><input class="spi" style="width:210px" value="' + esc(r.n || '') + '" onchange="svCntPrevSet(' + i + ',\'n\',this.value)"></td>' +
@@ -11580,10 +11926,22 @@ function svViewInv(s) {
       '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف في الشيت</th><th class="c">الكود</th><th class="n">الكمية</th><th>السبب</th><th>تأكيد الصنف</th></tr></thead><tbody>' + un + '</tbody></table></div></div>' : '')
 }
 
+/* ===== عرض سريع: الجداول الكبيرة بتعرض أول 400 سطر وزرار «عرض الكل» =====
+   الحساب والإجماليات والطباعة والتصدير كلهم على كل الأصناف — الحد للعرض بس. */
+var SV_CAP = 250;
+function svCap(rows) { return (A.sv && A.sv.showAll) ? rows : rows.slice(0, SV_CAP) }
+function svShowAll() { A.sv = A.sv || {}; A.sv.showAll = 1; render() }
+function svCapNote(shown, total) {
+  if (shown >= total) return '';
+  return '<div class="hint" style="margin-top:6px">بيتعرض أول ' + shown + ' من ' + total +
+    ' صنف — الإجماليات والطباعة والتصدير على الكل. ' +
+    '<button class="sm" onclick="svShowAll()">عرض الكل (' + total + ')</button></div>'
+}
 function svViewTurn(s) {
   var o = s.turn || {}; o.from = o.from || svRange('q').from; o.to = o.to || svRange('q').to;
   var c = svCfg().turn, T = svTurn(o);
-  var rows = T.rows.map(function (r) {
+  var shown = svCap(T.rows);
+  var rows = shown.map(function (r) {
     return '<tr><td>' + esc(r.name) + '</td><td dir="ltr" class="c">' + esc(r.code) + '</td>' +
       '<td class="n">' + f2(r.sold) + '</td><td class="n">' + f2(r.avg) + '</td>' +
       '<td class="n b">' + f2(r.turns) + '</td><td class="n">' + f2(r.turnsYr) + '</td>' +
@@ -11604,14 +11962,16 @@ function svViewTurn(s) {
     '<div class="kpi"><div class="kpi-l">متوسط</div><div class="kpi-v">' + T.sum.mid.n + ' <span class="mut" style="font-size:12px">صنف · ' + f2(T.sum.mid.v) + '</span></div></div>' +
     '<div class="kpi"><div class="kpi-l">راكد</div><div class="kpi-v">' + T.sum.dead.n + ' <span class="mut" style="font-size:12px">صنف · ' + f2(T.sum.dead.v) + '</span></div></div>' +
     '<div class="kpi"><div class="kpi-l">أيام الفترة</div><div class="kpi-v">' + T.days + '</div></div></div>' +
-    '<div class="card"><div class="hd">معدل دوران الأصناف (' + T.rows.length + ' صنف)</div>' +
+    '<div class="card"><div class="hd">معدل دوران الأصناف (' + T.rows.length + ' صنف)</div>' + svCapNote(shown.length, T.rows.length) +
     '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف</th><th class="c">الكود</th><th class="n">مبيعات الفترة</th><th class="n">متوسط الرصيد</th><th class="n">الدوران (مرة)</th><th class="n">مرة/سنة</th><th class="n">مرات الشراء</th><th class="c">التصنيف</th><th class="n">الرصيد الحالي</th><th class="n">قيمة المخزون</th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="10" class="mut">مفيش أصناف في الفترة دي.</td></tr>') + '</tbody></table></div></div>'
 }
 function svViewBuy(s) {
   var o = s.buy || {}; o.from = o.from || svRange('q').from; o.to = o.to || svRange('q').to;
+  o.mode = o.mode || 'day'; o.day = o.day || ymd(new Date());
   var c = svCfg().buy, B = svBuy(o);
-  var rows = B.rows.map(function (r) {
+  var shownB = svCap(B.rows);
+  var rows = shownB.map(function (r) {
     return '<tr><td>' + esc(r.name) + '</td><td dir="ltr" class="c">' + esc(r.code) + '</td>' +
       '<td class="n">' + f2(r.sold) + '</td><td class="n">' + f2(r.daily) + '</td>' +
       '<td class="c"><input class="spi n" style="width:70px" dir="ltr" type="number" step="1" value="' + esc(r.lead) + '" onchange="svItemCfg(\'' + esc(r.key) + '\',\'lead\',this.value)"></td>' +
@@ -11636,14 +11996,24 @@ function svViewBuy(s) {
     '<div class="kpi"><div class="kpi-l">مش محتاج</div><div class="kpi-v">' + B.cnt.ok + ' <span class="mut" style="font-size:12px">صنف</span></div></div>' +
     '<div class="kpi"><div class="kpi-l">أيام الفترة</div><div class="kpi-v">' + B.days + '</div></div></div>' +
     (function () {
-      var m = svMargin(), R = svBuyReport(o);
-      var prow = R.rows.map(function (r) {
+      var m = svMargin(), R = svBuyReport(o), day = R.mode == 'day';
+      var shownR = svCap(R.rows);
+      var prow = shownR.map(function (r) {
         return '<tr><td>' + esc(r.name) + '</td><td dir="ltr" class="c">' + esc(r.code || '') + '</td>' +
+          (day ? '<td>' + esc(r.sup || '') + '</td>' : '') +
           '<td class="n">' + f2(r.qty) + '</td><td class="n">' + f2(r.cost) + '</td><td class="n">' + f2(r.lineC) + '</td>' +
           '<td class="n b">' + f2(r.sale) + '</td><td class="n">' + f2(r.lineS) + '</td><td class="n" style="color:#1d7a46">' + f2(r.profit) + '</td></tr>'
       }).join('');
+      var span = day ? 9 : 8;
       return '<div class="card"><div class="hd">تقرير مشتريات (بالهامش)</div>' +
         '<div class="row" style="flex-wrap:wrap;gap:8px;align-items:flex-end">' +
+        '<div><label class="mut" style="display:block;font-size:12px">التقرير</label>' +
+        '<select class="spi" onchange="svBuySrcSet(\'mode\',this.value)">' +
+        '<option value="day"' + (day ? ' selected' : '') + '>مشتريات يوم (من الفواتير المرفوعة)</option>' +
+        '<option value="need"' + (!day ? ' selected' : '') + '>الاحتياج للشراء (حد الطلب)</option></select></div>' +
+        (day ? '<div><label class="mut" style="display:block;font-size:12px">اليوم</label>' +
+          '<input class="spi" type="date" style="width:150px" value="' + esc(R.day || '') + '" onchange="svBuySrcSet(\'day\',this.value)"></div>' +
+          '<div class="row" style="gap:4px"><button class="sm" onclick="svBuySrcSet(\'day\',svToday())">النهاردة</button></div>' : '') +
         '<div><label class="mut" style="display:block;font-size:12px">نوع الهامش</label>' +
         '<select class="spi" onchange="svMarginSet(\'mode\',this.value)">' +
         '<option value="pct"' + (m.mode == 'pct' ? ' selected' : '') + '>نسبة %</option>' +
@@ -11655,11 +12025,15 @@ function svViewBuy(s) {
         '<button class="sm" onclick="svPdfBuyReport()">PDF</button>' +
         '<span class="mut">إجمالي الشراء <b>' + f2(R.totC) + '</b> · إجمالي البيع <b>' + f2(R.totS) + '</b> · الربح المتوقع <b style="color:#1d7a46">' + f2(R.profit) + '</b></span>' +
         '</div>' +
-        '<div class="hint" style="margin-top:6px">سعر البيع = سعر الشراء + الهامش (نسبة أو مبلغ ثابت لكل وحدة). التقرير بيطلع الأصناف المطلوب شراؤها بس، بالكمية المقترحة، وفيه تاريخ اليوم والفترة.</div>' +
-        '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف</th><th class="c">الكود</th><th class="n">الكمية</th><th class="n">سعر الشراء</th><th class="n">إجمالي الشراء</th><th class="n">سعر البيع</th><th class="n">إجمالي البيع</th><th class="n">الربح المتوقع</th></tr></thead><tbody>' +
-        (prow || '<tr><td colspan="8" class="mut">مفيش أصناف محتاجة شراء في الفترة دي — التقرير هيطلع فاضي.</td></tr>') + '</tbody></table></div></div>'
+        '<div class="hint" style="margin-top:6px">' + (day
+          ? 'بنود الفواتير اللي اترفعت في اليوم المختار (يوم الرفع)، بسعر الشراء الفعلي، وسعر البيع = سعر الشراء + الهامش. القديمة قبل التحديث بترجع لتاريخ الفاتورة.'
+          : 'الأصناف المطلوب شراؤها بسعر الشراء، وسعر البيع = سعر الشراء + الهامش (نسبة أو مبلغ ثابت لكل وحدة).') + '</div>' +
+        svCapNote(shownR.length, R.rows.length) +
+        '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف</th><th class="c">الكود</th>' + (day ? '<th>المورد</th>' : '') +
+        '<th class="n">الكمية</th><th class="n">سعر الشراء</th><th class="n">إجمالي الشراء</th><th class="n">سعر البيع</th><th class="n">إجمالي البيع</th><th class="n">الربح المتوقع</th></tr></thead><tbody>' +
+        (prow || '<tr><td colspan="' + span + '" class="mut">' + (day ? 'مفيش فواتير مرفوعة في اليوم ده — التقرير هيطلع فاضي.' : 'مفيش أصناف محتاجة شراء في الفترة دي — التقرير هيطلع فاضي.') + '</td></tr>') + '</tbody></table></div></div>'
     })() +
-    '<div class="card"><div class="hd">المشتريات المقترحة (الأهم الأول)</div>' +
+    '<div class="card"><div class="hd">المشتريات المقترحة (الأهم الأول)</div>' + svCapNote(shownB.length, B.rows.length) +
     '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف</th><th class="c">الكود</th><th class="n">مبيعات</th><th class="n">استهلاك/يوم</th><th class="c">توريد</th><th class="c">أمان</th><th class="n">حد الطلب</th><th class="n">الرصيد</th><th class="n">الكمية المقترحة</th><th class="n">قيمتها</th><th class="c">الحالة</th><th class="n">مرات الشراء</th><th class="n">متوسط الكمية</th><th class="n">كل كام يوم</th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="14" class="mut">مفيش أصناف محتاجة شراء في الفترة دي.</td></tr>') + '</tbody></table></div></div>'
 }
@@ -12783,6 +13157,7 @@ function _render(){
 }
 
 function render(){
+ try{if(typeof svMemClear==='function')svMemClear()}catch(e){}
  try{ if(typeof permGuardInit==='function')permGuardInit() }catch(e){}
  /* البنود المحددة بتتصحح قبل الرسم — عشان الأرقام على الشاشة تتبع الاختيار مهما كان مصدر البيانات */
  try{if(typeof cdSyncAll==='function')cdSyncAll()}catch(e){}
