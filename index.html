@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="vf8df8fe95e";
+var BUILD="v50be1a3648";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -7929,11 +7929,12 @@ async function permGate() {
   return true
 }
 /* ---------- الحماية الفعلية على الشاشة ---------- */
-var PERM_SAFE = /^(setNav|navOpen|navToggle|render|print|pdf|export|xl|ppPrint|ppExcel|xlFull|mtPrint|printSheet|printDn|printGrp|printNotes|doPrintSheet|open|setSup|setQ|ppQSet|setFrom|setTo|setMonth|mtSetSup|mtSetMonth|ntSupQ|ntSet|ntSupPick|ntMPick|A\.|toggle|sort|tab|prepOpen|userReset|permEdit)/;
+var PERM_SAFE = /^(setNav|navOpen|navToggle|render|print|pdf|export|xl|ppPrint|ppExcel|xlFull|mtPrint|printSheet|printDn|printGrp|printNotes|doPrintSheet|open|setSup|setQ|ppQSet|setFrom|setTo|setMonth|mtSetSup|mtSetMonth|ntSupQ|ntSet|ntSupPick|ntMPick|A\.|toggle|sort|tab|prepOpen|userReset|permEdit|doLogin|lgReset|lgErr|setLang|langSet)/;
 function permGuardInit() {
   if (typeof window === 'undefined' || window.__permGuard) return;
   window.__permGuard = 1;
   document.addEventListener('click', function (e) {
+    if (!A.uid) return;                       /* شاشة الدخول: مفيش صلاحيات لسه تتفرض */
     var t = e.target && e.target.closest ? e.target.closest('button,a[onclick],input[type=checkbox],input[type=radio]') : null;
     if (!t) return;
     if (t.closest('.permscreen')) return;     /* شاشة المستخدمين شغالة للمالك */
@@ -7944,6 +7945,7 @@ function permGuardInit() {
     toast('صلاحيتك على «' + permTabName(A.nav) + '» مشاهدة بس — التعديل مش مسموح');
   }, true);
   document.addEventListener('change', function (e) {
+    if (!A.uid) return;                       /* قبل الدخول: الحقول شغالة عادي */
     var t = e.target;
     if (!t || !t.tagName) return;
     if (['INPUT', 'SELECT', 'TEXTAREA'].indexOf(t.tagName) < 0) return;
@@ -7960,6 +7962,7 @@ function permGuardInit() {
 /* بعد كل رسم: الشاشة اللي عليها «مشاهدة» شكلها يبان مقفول */
 function permApplyDom() {
   try {
+    if (!A.uid) return;                     /* شاشة الدخول مش شاشة صلاحيات */
     var main = document.querySelector('.main'); if (!main) return;
     var ro = roNow();
     main.classList.toggle('ro', ro);
@@ -8162,11 +8165,12 @@ async function permGate() {
   return true
 }
 /* ---------- الحماية الفعلية على الشاشة ---------- */
-var PERM_SAFE = /^(setNav|navOpen|navToggle|render|print|pdf|export|xl|ppPrint|ppExcel|xlFull|mtPrint|printSheet|printDn|printGrp|printNotes|doPrintSheet|open|setSup|setQ|ppQSet|setFrom|setTo|setMonth|mtSetSup|mtSetMonth|ntSupQ|ntSet|ntSupPick|ntMPick|A\.|toggle|sort|tab|prepOpen|userReset|permEdit)/;
+var PERM_SAFE = /^(setNav|navOpen|navToggle|render|print|pdf|export|xl|ppPrint|ppExcel|xlFull|mtPrint|printSheet|printDn|printGrp|printNotes|doPrintSheet|open|setSup|setQ|ppQSet|setFrom|setTo|setMonth|mtSetSup|mtSetMonth|ntSupQ|ntSet|ntSupPick|ntMPick|A\.|toggle|sort|tab|prepOpen|userReset|permEdit|doLogin|lgReset|lgErr|setLang|langSet)/;
 function permGuardInit() {
   if (typeof window === 'undefined' || window.__permGuard) return;
   window.__permGuard = 1;
   document.addEventListener('click', function (e) {
+    if (!A.uid) return;                       /* شاشة الدخول: مفيش صلاحيات لسه تتفرض */
     var t = e.target && e.target.closest ? e.target.closest('button,a[onclick],input[type=checkbox],input[type=radio]') : null;
     if (!t) return;
     if (t.closest('.permscreen')) return;     /* شاشة المستخدمين شغالة للمالك */
@@ -8177,6 +8181,7 @@ function permGuardInit() {
     toast('صلاحيتك على «' + permTabName(A.nav) + '» مشاهدة بس — التعديل مش مسموح');
   }, true);
   document.addEventListener('change', function (e) {
+    if (!A.uid) return;                       /* قبل الدخول: الحقول شغالة عادي */
     var t = e.target;
     if (!t || !t.tagName) return;
     if (['INPUT', 'SELECT', 'TEXTAREA'].indexOf(t.tagName) < 0) return;
@@ -8193,6 +8198,7 @@ function permGuardInit() {
 /* بعد كل رسم: الشاشة اللي عليها «مشاهدة» شكلها يبان مقفول */
 function permApplyDom() {
   try {
+    if (!A.uid) return;                     /* شاشة الدخول مش شاشة صلاحيات */
     var main = document.querySelector('.main'); if (!main) return;
     var ro = roNow();
     main.classList.toggle('ro', ro);
