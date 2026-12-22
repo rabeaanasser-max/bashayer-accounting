@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v13bd647168";
+var BUILD="veebd91e911";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -939,6 +939,20 @@ function cdLive0(x){
  var o={amt:spn(x&&x.amt),base:spn(x&&x.base),tax:cdTaxed(x)?spn(x&&x.tax):0};
  o.vatIn=0;o.add=cdTaxed(x)?o.tax:0;o.net=r2(o.amt);
  try{
+  /* بند نازل من «خصم مجدول» بالنسبة: القيمة بتتحسب من فواتير الشهر وقت العرض
+     (نفس الأساس المختار في الملاحظة: إجمالي أو صافي) — فالرقم اللي في الكشف
+     هو نفسه اللي في حالة الملاحظة، ومش بيفضل قديم لو الفواتير زادت بعد الترحيل */
+  if(x&&x.kind=='note'&&x.unit=='pct'&&spn(x.pct)>0){
+   var dn1=cdRowDoc(x);
+   if(dn1){
+    try{dnApplyVat(dn1)}catch(e){}
+    var g1=0,dc1=0;
+    (dn1.inv||[]).forEach(function(r){g1+=invEx(r)+invTax(r);dc1+=spn(r.disc)});
+    g1=r2(g1);var nd1=r2(g1-dc1);
+    var b1=(x.nbase=='net')?nd1:g1;
+    o.base=b1;o.amt=r2(b1*spn(x.pct)/100);o.vatIn=0;o.tax=0;o.add=0;o.net=o.amt;o.live=1;
+    return o}
+  }
   if(!x||!x.dc)return o;
   var man=(x.manBase==null||x.manBase==='')?null:spn(x.manBase);
   var scoped=(typeof cdScopeSel==='function')&&cdScopeSel(x);
@@ -1407,9 +1421,10 @@ function claimHTML(d){
   var bv=x.dc?cdRowBaseVal(x):0;
   var _L=x.dc?cdRowLine(x):null;
   var _qty=(_L&&_L.qtyUnit)?('<div style="font-size:8.5px;color:#555">العدد '+f2(cdQtyOf(x,_L))+' × '+f2(spn(_L.val))+' ج</div>'):'';
-  return'<tr><td>'+esc(x.name||'')+(x.dc?'':' <span class="mut">(يدوي)</span>')+_qty+
+  return'<tr><td>'+esc(x.name||'')+(x.fromNote?' <span class="mut">(ملاحظة)</span>':(x.dc?'':' <span class="mut">(يدوي)</span>'))+_qty+
+   (x.fromNote&&x.unit=='pct'?'<div style="font-size:8.5px;color:#555">'+f2(spn(x.pct))+'% على '+(x.nbase=='net'?'صافي الفواتير':'إجمالي الفواتير')+'</div>':'')+
    ((x.dc&&_nn>1&&x.contract)?'<div style="font-size:8.5px;color:#555">عقد: '+esc(x.contract)+'</div>':'' )+'</td>'+
-  '<td class="n">'+(x.dc?q(bv):'—')+'</td>'+
+  '<td class="n">'+(x.dc?q(bv):(x.fromNote&&x.unit=='pct'?q(cdLive(x).base):'—'))+'</td>'+
   '<td class="n">'+q(cdLive(x).amt-(cdLive(x).vatIn?cdLive(x).tax:0))+'</td><td class="n">'+(cdTaxed(x)?(cdLive(x).tax?q(cdLive(x).tax):'0.00'):'بدون ضريبة')+'</td><td class="n b">'+q(cdTotal(x))+'</td>'+
   '<td class="c" style="font-size:11px">'+esc(cdScopeTxt(x,d))+'</td>'+
   '</tr>'}).join('');
@@ -2596,9 +2611,10 @@ function sections(d,t){
   '</tbody></table></div><div class="row"><button class="sm pri" onclick="spAdd(\'ret\')">+ مرتجع</button></div></div>';
  var cds=d.cds.map(function(x){
   var L=x.dc?cdRowLine(x):null,pct=!!(L&&L.unit=='pct');
+  var _nt=!!x.fromNote;
   var pctCell=x.dc
    ?'<td class="c"><input class="spi" style="width:72px" value="'+(pct?esc(String(spn(L.val))):'')+'" placeholder="%" onchange="cdLineSetPct(\''+x.k+'\',this.value)" title="النسبة المئوية — بتتكتب على العقد والقيمة بتتحسب لوحدها"></td>'
-   :'<td class="c mut">—</td>';
+   :(_nt&&x.unit=='pct'?'<td class="c" style="white-space:nowrap">'+f2(spn(x.pct))+'%</td>':'<td class="c mut">—</td>');
   /* أكتر من عقد على نفس المورد: كل سطر لازم يبان تابع لأنهي عقد */
   var _cn={},_nn=0;(d.cds||[]).forEach(function(z){if(z.dc&&z.contract&&!_cn[z.contract]){_cn[z.contract]=1;_nn++}});
   var conTag=(x.dc&&_nn>1&&x.contract)?'<div class="hint" style="font-size:11px">عقد: '+esc(x.contract)+'</div>':'';
@@ -2606,11 +2622,14 @@ function sections(d,t){
    ?'<input class="spi" style="width:225px" value="'+esc(x.name||'')+'" onchange="cdLineSet(\''+x.k+'\',\'name\',this.value)" title="اسم البند — بيتعدل على العقد"> <span class="tag t-ok">من العقد</span>'+
      conTag+
      ((L&&L.qtyUnit)?' <span style="display:inline-flex;align-items:center;gap:4px;margin-top:3px"><span class="mut" style="font-size:11px">العدد</span><input class="spi n" style="width:70px" dir="ltr" value="'+esc(String(spn(x.qty)||1))+'" onchange="cdQtySet(\''+x.k+'\',this.value)" title="عدد الوحدات × قيمة الوحدة"><span class="mut" style="font-size:11px">× '+f2(spn(L.val))+' ج</span></span>':'')
-   :spTxt('cds',x.k,'name',x.name,225,'بند الخصم (يدوي)')+' <span class="tag t-mut">يدوي</span>';
+   :(_nt?spTxt('cds',x.k,'name',x.name,225,'اسم الخصم')+' <span class="tag t-ok">من ملاحظة</span>'
+        :spTxt('cds',x.k,'name',x.name,225,'بند الخصم (يدوي)')+' <span class="tag t-mut">يدوي</span>');
   var live=x.dc?cdLive(x):null;
   var amtCell=x.dc
    ?'<input class="spi" style="width:105px" value="'+esc(String(spn(live.amt)))+'" onchange="cdLineSet(\''+x.k+'\',\'val\',this.value)" title="القيمة قبل الضريبة — لو كتبتها بإيدك البند يبقى مبلغ ثابت">'
-   :spInp('cds',x.k,'amt',x.amt,100);
+   :(_nt&&x.unit=='pct'
+        ?'<div class="n" dir="ltr" style="font-weight:700">'+f2(cdLive(x).amt)+'</div><div class="mut" style="font-size:10px">محسوب من الملاحظة</div>'
+        :spInp('cds',x.k,'amt',x.amt,100));
   var taxCell='<td class="c"><input type="checkbox" '+(cdTaxed(x)?'checked':'')+' onchange="cdTaxToggle(\''+x.k+'\')" title="علّم السطر لو عليه ضريبة قيمة مضافة"></td>'+
    (x.dc?'<td>'+f2(live.tax)+(live.vatIn?'<div class="mut" style="font-size:10px">جوّه القيمة</div>':'')+'</td>':'<td>'+spInp('cds',x.k,'tax',cdTax(x),90)+'</td>');
   var act=x.dc
@@ -2626,7 +2645,10 @@ function sections(d,t){
     (cap?'<div class="mut" style="font-size:10px;white-space:nowrap">'+esc(cap)+'</div>':'')+
     (lv.manual?'<button class="sm" style="font-size:10px;padding:1px 6px;margin-top:2px" onclick="cdBaseAuto(\''+x.k+'\')" title="رجوع للحساب التلقائي">تلقائي</button>':'')+
     '</td>'})()
-   :'<td class="c mut">—</td>';
+   :(_nt&&x.unit=='pct'
+      ?'<td class="n" style="white-space:nowrap" dir="ltr">'+f2(cdLive(x).base)+
+        '<div class="mut" style="font-size:10px">'+(x.nbase=='net'?'صافي الفواتير':'إجمالي الفواتير')+'</div></td>'
+      :'<td class="c mut">—</td>');
   /* يطبّق على: الشهر كله ولا فواتير محددة */
     var scCell='<td class="c" style="white-space:nowrap">'+
    '<select onchange="cdScopeSet(\''+x.k+'\',this.value)" title="الخصم يتحسب على إيه">'+
@@ -4775,6 +4797,12 @@ function dcLabel(L,d){
 
 /* ---------- تطبيق البنود على كشف الشهر ---------- */
 function dcApply(d,silent){
+ var n=0;
+ try{n=dcApplyCore(d,silent)}catch(e){n=0}
+ var k=0;
+ try{k=ntApply(d,silent)}catch(e){k=0}
+ return n+k}
+function dcApplyCore(d,silent){
  if(!d||!d.sup)return 0;
  var C=dcBySup(d.sup).filter(function(c){return dcStatus(c,d.month||A.m)=='active'});
  if(!C.length)return 0;
@@ -5875,163 +5903,241 @@ function c2View(){
    (rows||'<tr><td colspan="6" class="mut">مفيش عقود لسه.</td></tr>')+'</tbody></table></div></div>'+
   '</main></div>'}
 
-/* ===== بشاير هايبر ماركت — ملاحظات على خصومات الموردين ===== */
-/* كل ملاحظة: المورد + بند الخصم (من عقوده) + الشهر اللي الخصم بيتم فيه + نص الملاحظة */
+/* ===== بشاير هايبر ماركت — ملاحظات وخصومات مجدولة على الموردين =====
+   الملاحظة = مورد + اسم الخصم + (مبلغ أو نسبة) + الشهر + ملاحظة.
+   الخصم المجدول بينزل لوحده في خصومات مطالبة الشهر المطابق، ومايتحسبش مرتين لو نفس الخصم متسجل في العقد. */
 function ntList() { if (!A.notes) A.notes = []; return A.notes }
-function ntLines(sup) {
-  var out = [];
-  (A.dc || []).filter(function (c) { return c.sup == sup }).forEach(function (c) {
-    (c.lines || []).forEach(function (l) {
-      out.push({ id: String(l.id || ''), name: String(l.name || ''), kind: (l.kind == 'pct' ? 'pct' : 'amt'),
-        val: spn(l.val), mth: String(l.mth || ''), cname: String(c.name || '') })
-    })
-  });
-  return out
-}
-function ntLineOf(sup, id) {
-  var L = ntLines(sup);
-  for (var i = 0; i < L.length; i++) if (L[i].id == id) return L[i];
-  return null
-}
-function ntValTxt(l) { if (!l) return ''; var v = l.val, t = (Math.round(v) === v ? String(v) : f2(v)); return l.kind == 'pct' ? (t + '%') : f2(v) }
 function ntRec() {
-  if (!A.nt) A.nt = { sup: A.sup || '', month: A.m || '', lineId: '', lineName: '', note: '' };
-  return A.nt
+  if (!A.nt) A.nt = { sup: A.sup || '', name: '', kind: 'pct', val: 0, base: 'gross', month: A.m || '', note: '' };
+  var s = A.nt;
+  if (s.kind == null) s.kind = 'pct';
+  if (!s.base) s.base = 'gross';
+  return s
 }
-function ntSet(k, v) { var s = ntRec(); s[k] = v; if (k == 'sup') s.lineId = ''; render() }
+function ntSet(k, v) { var s = ntRec(); s[k] = v; if (k == 'sup') s.supName = (spSup(v) || {}).name || ''; render() }
+function ntSupQ(v) { A.ntq = String(v || ''); ntRec().supQ = A.ntq; render() }
+function ntSupPick(id) {
+  var s = ntRec(), sp = spSup(id) || {};
+  s.sup = id; s.supName = sp.name || ''; s.supQ = sp.name || '';
+  A.ntq = ''; render()
+}
+function ntSugs() {
+  var q = upNorm(A.ntq || '');
+  if (!q) return '';
+  var L = (A.sups || []).filter(function (s) {
+    return upNorm(s.name || '').indexOf(q) > -1 || upNorm(s.code || '').indexOf(q) > -1
+  }).slice(0, 8);
+  if (!L.length) return '<div class="hint">مفيش مورد بالاسم ده.</div>';
+  return L.map(function (s) {
+    return '<button class="sm" onclick="ntSupPick(\'' + esc(s.id) + '\')">' + esc(s.name || '') +
+      (s.code ? ' · ' + esc(s.code) : '') + '</button>'
+  }).join(' ')
+}
+function ntBaseTxt(n) {
+  if (n.kind != 'pct') return 'مبلغ ثابت';
+  return (n.base == 'net' ? 'نسبة على صافي الفواتير' : 'نسبة على إجمالي الفواتير')
+}
 function ntSave() {
   var s = ntRec();
-  if (!s.sup) { toast('اختار المورد'); return }
-  var note = String(s.note || '').trim();
-  if (!note) { toast('اكتب الملاحظة'); return }
-  var L = ntLineOf(s.sup, s.lineId);
+  if (!s.sup) { toast('اختار المورد من الاقتراحات'); return }
+  var name = String(s.name || '').trim();
+  if (!name) { toast('اكتب اسم الخصم'); return }
+  var val = spn(s.val);
+  if (!(Math.abs(val) > 0.000001)) { toast('اكتب قيمة الخصم'); return }
   var rec = { id: 'nt' + Date.now().toString(36) + Math.floor(Math.random() * 99),
     sup: s.sup, supName: (spSup(s.sup) || {}).name || '',
-    lineId: L ? L.id : '', lineName: L ? L.name : String(s.lineName || '').trim(),
-    kind: L ? L.kind : '', val: L ? spn(L.val) : 0,
-    month: String(s.month || A.m || ''), note: note,
+    name: name, kind: (s.kind == 'amt' ? 'amt' : 'pct'), val: val,
+    base: (s.kind == 'amt' ? '' : (s.base == 'net' ? 'net' : 'gross')),
+    month: String(s.month || A.m || ''), note: String(s.note || '').trim(),
     at: Date.now(), by: A.uid || '', byName: A.name || '' };
   var L2 = ntList().concat([rec]);
   W('acfg/main', { notes: L2 }, true).then(function () {
     A.notes = L2;
-    A.nt = { sup: rec.sup, month: rec.month, lineId: '', lineName: '', note: '' };
-    try { aud('ملاحظة مورد', rec.sup, rec.month, note.slice(0, 80)) } catch (e) { }
-    render(); toast('اتحفظت الملاحظة')
+    A.nt = { sup: rec.sup, supName: rec.supName, supQ: rec.supName, name: '', kind: rec.kind, val: 0, base: rec.base || 'gross', month: rec.month, note: '' };
+    try { aud('خصم مجدول', rec.sup, rec.month, name + ' — ' + (rec.kind == 'pct' ? f2(val) + '%' : f2(val))) } catch (e) { }
+    /* نطبّقها على كشف الشهر على طول لو موجود */
+    try { var d = A.all[spId(rec.sup, rec.month)]; if (d) { ntApply(d); saveBucketSoon(d) } } catch (e) { }
+    render(); toast('اتحفظت — هتنزل في مطالبة ' + rec.month)
   }, function () { toast('تعذّر حفظ الملاحظة') })
 }
 function ntDel(id) {
   var rec = ntList().filter(function (x) { return x.id == id })[0];
   if (!rec) return;
-  if (!confirm('حذف الملاحظة دي؟')) return;
+  if (!confirm('حذف الخصم المجدول ده؟')) return;
   var L2 = ntList().filter(function (x) { return x.id != id });
   W('acfg/main', { notes: L2 }, true).then(function () {
-    A.notes = L2; render(); toast('اتحذفت')
+    A.notes = L2;
+    /* نشيله من كشف الشهر لو كان اترحّل */
+    try {
+      var d = A.all[spId(rec.sup, rec.month)];
+      if (d) { d.cds = (d.cds || []).filter(function (x) { return x.fromNote != id }); saveBucketSoon(d) }
+    } catch (e) { }
+    render(); toast('اتحذف')
   }, function () { toast('تعذّر الحذف') })
 }
 function ntOpen(sup, month) {
-  A.nt = { sup: sup || A.sup || '', month: month || A.m || '', lineId: '', lineName: '', note: '' };
-  setNav('nt')
+  var s = { sup: sup || A.sup || '', name: '', kind: 'pct', val: 0, base: 'gross', month: month || A.m || '', note: '' };
+  s.supName = (spSup(s.sup) || {}).name || ''; s.supQ = s.supName;
+  A.nt = s; A.ntq = ''; setNav('nt')
 }
-/* ملاحظات مورد في فترة (from/to بالشكل YYYY-MM-DD) */
-function ntOf(sup, from, to) {
-  var f = from ? String(from).slice(0, 7) : '', t = to ? String(to).slice(0, 7) : '';
-  return ntList().filter(function (n) {
-    if (sup && n.sup != sup) return false;
-    var m = String(n.month || '');
-    if (f && m < f) return false;
-    if (t && m > t) return false;
-    return true
-  }).sort(function (a, b) { return String(a.month || '') < String(b.month || '') ? -1 : 1 })
+/* ---------- ترحيل الخصومات المجدولة على كشف/مطالبة الشهر ---------- */
+function ntApply(d, silent) {
+  if (!d || !d.sup) return 0;
+  var m = String(d.month || A.m).slice(0, 7), n = 0;
+  var L = ntList().filter(function (x) { return x.sup == d.sup && String(x.month || '').slice(0, 7) == m });
+  if (!L.length) return 0;
+  d.cds = d.cds || [];
+  var have = {};
+  (d.cds || []).forEach(function (x) { if (x.fromNote) have[x.fromNote] = 1 });
+  var skip = d.cdsSkip || [];
+  var byName = {};
+  (d.cds || []).forEach(function (x) { var k = upNorm(x.name || ''); if (k && !x.fromNote) byName[k] = x });
+  var calc = null;
+  L.forEach(function (nt) {
+    if (have[nt.id]) return;
+    if (skip.indexOf('note:' + nt.id) > -1) return;
+    var nm = upNorm(nt.name || '');
+    if (nm && byName[nm]) {
+      d.ntSkip = d.ntSkip || {};
+      d.ntSkip[nt.id] = 'مكرر مع بند موجود في الكشف: ' + (byName[nm].name || '');
+      return
+    }
+    if (nt.kind == 'pct') {
+      if (!calc) calc = spCalc(d);
+      var baseAmt = (nt.base == 'net') ? spn(calc.netd) : spn(calc.gross);
+      var amt = r2(baseAmt * spn(nt.val) / 100);
+      if (!(Math.abs(amt) > 0.005)) return;
+      d.cds.push({ k: spKey('c'), name: nt.name, amt: amt, tax: 0, taxed: 0, taxAuto: 0, manual: 1,
+        fromNote: nt.id, kind: 'note', date: (d.to || spEnd(d.month)), cycle: 'm', apply: 'once',
+        note: nt.note || '', pct: spn(nt.val), unit: 'pct', nbase: (nt.base == 'net' ? 'net' : 'gross'),
+        basetxt: (nt.base == 'net' ? 'صافي الفواتير' : 'إجمالي الفواتير') + ' × ' + f2(spn(nt.val)) + '% = ' + f2(amt) })
+    } else {
+      var v = spn(nt.val);
+      if (!(Math.abs(v) > 0.005)) return;
+      d.cds.push({ k: spKey('c'), name: nt.name, amt: v, tax: 0, taxed: 0, taxAuto: 0, manual: 1,
+        fromNote: nt.id, kind: 'note', date: (d.to || spEnd(d.month)), cycle: 'm', apply: 'once',
+        note: nt.note || '', unit: 'amt', basetxt: 'مبلغ ثابت' })
+    }
+    have[nt.id] = 1; n++
+  });
+  if (n && !silent) { try { aud('خصومات مجدولة', d.sup, d.name, 'شهر ' + m + ' — ' + n + ' بند') } catch (e) { } }
+  return n
 }
-/* كارت الملاحظات في كشف حساب المورد */
+/* حالة الملاحظة بالنسبة لشهرها: نازلة في المطالبة؟ مكررة؟ لسه؟ */
+function ntState(nt) {
+  var d = A.all[spId(nt.sup, nt.month)] || null;
+  if (!d) return { s: 'wait', t: 'لسه — مفيش كشف للشهر ده' };
+  var row = (d.cds || []).filter(function (x) { return x.fromNote == nt.id })[0];
+  if (row) {
+    /* الرقم من البند المرحّل نفسه (نفس دالة العرض اللي الكشف بيستخدمها) + رقم البند للتتبّع */
+    var v = null; try { v = cdLive(row) } catch (e) { v = null }
+    var amt = v ? v.amt : spn(row.amt);
+    return { s: 'ok', t: 'نازل في خصومات ' + nt.month + ' · ' + f2(amt), k: row.k || '', amt: amt }
+  }
+  var sk = (d.ntSkip || {})[nt.id];
+  if (sk) return { s: 'dup', t: sk };
+  return { s: 'wait', t: 'لسه ما نزلش — اتفتح المطالبة' }
+}
+/* ---------- كارت في كشف حساب المورد ---------- */
 function ntCardSt(d) {
   if (!d || !d.sup) return '';
-  var L = ntOf(d.sup, d.from, d.to);
+  var L = ntList().filter(function (n) { return n.sup == d.sup && String(n.month || '').slice(0, 7) >= String(d.from || '').slice(0, 7) && String(n.month || '').slice(0, 7) <= String(d.to || '').slice(0, 7) });
+  if (!L.length) return '';
   var rows = L.map(function (n) {
-    return '<tr><td dir="ltr">' + esc(n.month || '') + '</td>' +
-      '<td>' + esc(n.lineName || '—') + (n.kind ? ' <span class="mut">(' + esc(ntValTxt(n)) + ')</span>' : '') + '</td>' +
-      '<td>' + esc(n.note || '') + '</td>' +
+    var st = ntState(n);
+    return '<tr><td dir="ltr">' + esc(n.month || '') + '</td><td>' + esc(n.name || '') + '</td>' +
+      '<td>' + esc(n.kind == 'pct' ? f2(n.val) + '%' : f2(n.val)) + '</td>' +
+      '<td class="mut">' + esc(ntBaseTxt(n)) + '</td>' +
+      '<td>' + (st.s == 'ok' ? '<span class="tag t-ok">' + esc(st.t) + '</span>' : (st.s == 'dup' ? '<span class="tag t-warn">' + esc(st.t) + '</span>' : '<span class="tag t-mut">' + esc(st.t) + '</span>')) + '</td>' +
       '<td class="acts"><button class="sm no" onclick="ntDel(\'' + esc(n.id) + '\')">حذف</button></td></tr>'
   }).join('');
-  return '<div class="card"><div class="hd">ملاحظات على الخصومات</div>' +
-    '<div class="sc"><table class="spt"><thead><tr><th>الشهر</th><th>بند الخصم</th><th>الملاحظة</th><th></th></tr></thead><tbody>' +
-    (rows || '<tr><td colspan="4" class="mut">مفيش ملاحظات على المورد ده في الفترة.</td></tr>') +
-    '</tbody></table></div>' +
-    '<div class="row"><button class="sm pri" onclick="ntOpen(\'' + esc(d.sup) + '\',\'' + esc(String(d.from || '').slice(0, 7)) + '\')">+ ملاحظة</button>' +
-    '<span class="hint">الملاحظة بتتربط بالمورد وبند الخصم والشهر، وبتظهر هنا وفي ورقة الكشف المطبوعة.</span></div></div>'
+  return '<div class="card"><div class="hd">خصومات مجدولة (ملاحظات)</div>' +
+    '<div class="sc"><table class="spt"><thead><tr><th>الشهر</th><th>اسم الخصم</th><th>القيمة</th><th>الأساس</th><th>الحالة</th><th></th></tr></thead><tbody>' +
+    rows + '</tbody></table></div>' +
+    '<div class="row"><button class="sm pri" onclick="ntOpen(\'' + esc(d.sup) + '\',\'' + esc(String(d.from || '').slice(0, 7)) + '\')">+ خصم مجدول</button>' +
+    '<span class="hint">بينزل لوحده في خصومات مطالبة الشهر، ولو نفس الخصم موجود في العقد مايتحسبش مرتين.</span></div></div>'
 }
-/* جدول الملاحظات في ورقة الكشف المطبوعة */
 function ntPrintTable(sup, from, to) {
-  var L = ntOf(sup, from, to);
+  var L = ntList().filter(function (n) { return n.sup == sup && String(n.month || '') >= String(from || '').slice(0, 7) && String(n.month || '') <= String(to || '').slice(0, 7) });
   if (!L.length) return '';
-  return '<div class="stsec">ملاحظات على الخصومات</div>' +
-    '<table class="sttbl"><thead><tr><th>الشهر</th><th>بند الخصم</th><th>الملاحظة</th></tr></thead><tbody>' +
+  return '<div class="stsec">خصومات مجدولة (ملاحظات)</div>' +
+    '<table class="sttbl"><thead><tr><th>الشهر</th><th>اسم الخصم</th><th>القيمة</th><th>الأساس</th><th>الملاحظة</th></tr></thead><tbody>' +
     L.map(function (n) {
-      return '<tr><td dir="ltr">' + esc(n.month || '') + '</td><td>' + esc(n.lineName || '—') +
-        (n.kind ? ' (' + esc(ntValTxt(n)) + ')' : '') + '</td><td>' + esc(n.note || '') + '</td></tr>'
+      return '<tr><td dir="ltr">' + esc(n.month || '') + '</td><td>' + esc(n.name || '') + '</td>' +
+        '<td class="n">' + esc(n.kind == 'pct' ? f2(n.val) + '%' : f2(n.val)) + '</td>' +
+        '<td>' + esc(ntBaseTxt(n)) + '</td><td>' + esc(n.note || '') + '</td></tr>'
     }).join('') + '</tbody></table>'
 }
 /* ---------- الشاشة ---------- */
 function ntView() {
-  var s = ntRec();
-  var sups = (A.sups || []).map(function (x) {
-    return '<option value="' + esc(x.id) + '"' + (s.sup == x.id ? ' selected' : '') + '>' + esc(x.name || '') + '</option>'
-  }).join('');
-  var lines = s.sup ? ntLines(s.sup) : [];
-  var lopts = lines.map(function (l) {
-    return '<option value="' + esc(l.id) + '"' + (s.lineId == l.id ? ' selected' : '') + '>' +
-      esc(l.name || 'بند بدون اسم') + ' — ' + esc(ntValTxt(l)) + (l.mth ? ' · ' + esc(l.mth) : '') + '</option>'
-  }).join('');
-  var mos = monthsList().map(function (x) {
-    return '<option value="' + x + '"' + (x == s.month ? ' selected' : '') + '>' + x + '</option>'
-  }).join('');
-  var form = '<div class="card"><div class="hd">ملاحظة جديدة</div>' +
-    '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">' +
-    '<label class="mut">المورد</label><select onchange="ntSet(\'sup\',this.value)" style="min-width:200px">' +
-    '<option value="">— اختار المورد —</option>' + sups + '</select>' +
-    '<label class="mut">بند الخصم</label><select onchange="ntSet(\'lineId\',this.value)" style="min-width:220px">' +
-    '<option value="">— خصم مش في العقد —</option>' + lopts + '</select>' +
-    (s.sup && !lines.length ? '<span class="tag t-warn">المورد ده ملهوش بنود خصم في العقود</span>' : '') +
-    '<label class="mut">الشهر</label><select onchange="ntSet(\'month\',this.value)">' + mos + '</select></div>' +
-    (s.lineId ? '' : '<div class="row" style="margin-top:6px"><input class="spi" style="min-width:260px" placeholder="اسم بند الخصم (لو مش في العقد)" value="' + esc(s.lineName || '') + '" oninput="ntRec().lineName=this.value"></div>') +
-    '<div class="row" style="margin-top:6px"><input class="spi" style="flex:1;min-width:260px" placeholder="اكتب الملاحظة" value="' + esc(s.note || '') + '" oninput="ntRec().note=this.value" onkeydown="if(event.key===\'Enter\')ntSave()">' +
-    '<button class="pri sm" onclick="ntSave()">حفظ الملاحظة</button></div>' +
-    '<div class="hint">الملاحظة بتتربط بالمورد وبند الخصم والشهر — مش ملاحظة حرة. وبتظهر في كشف حساب المورد وفي الورقة المطبوعة.</div></div>';
-  var fsup = A.ntF && A.ntF.sup ? A.ntF.sup : '';
-  var fmon = A.ntF && A.ntF.month ? A.ntF.month : '';
-  var L = ntOf(fsup, fmon ? fmon + '-01' : '', fmon ? fmon + '-31' : '');
-  var rows = L.slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0) }).map(function (n) {
+  var s = ntRec(), sups = A.sups || [];
+  var cur = s.sup ? (spSup(s.sup) || {}) : null;
+  var form = '<div class="card"><div class="hd">خصم مجدول جديد</div>' +
+    '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">' +
+    '<div style="position:relative;min-width:260px"><label class="mut" style="display:block;font-size:12px">المورد</label>' +
+    '<input class="spi" id="nt_supq" style="width:100%" autocomplete="off" placeholder="اكتب أول حرفين من اسم المورد" value="' + esc(s.supQ || (cur ? cur.name : '') || '') + '" oninput="ntSupQ(this.value)">' +
+    '<div id="nt_sugs" class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px">' + ntSugs() + '</div>' +
+    (cur && cur.name ? '<div class="hint">المختار: <b>' + esc(cur.name) + '</b>' + (cur.code ? ' · ' + esc(cur.code) : '') + '</div>' : '') + '</div>' +
+    '<div><label class="mut" style="display:block;font-size:12px">اسم الخصم</label>' +
+    '<input class="spi" style="width:230px" placeholder="مثال: خصم مجلة / خصم افتتاح" value="' + esc(s.name || '') + '" oninput="ntRec().name=this.value"></div>' +
+    '<div><label class="mut" style="display:block;font-size:12px">النوع</label>' +
+    '<select class="spi" style="width:120px" onchange="ntSet(\'kind\',this.value)">' +
+    '<option value="pct"' + (s.kind == 'pct' ? ' selected' : '') + '>نسبة %</option>' +
+    '<option value="amt"' + (s.kind == 'amt' ? ' selected' : '') + '>مبلغ</option></select></div>' +
+    '<div><label class="mut" style="display:block;font-size:12px">القيمة</label>' +
+    '<input class="spi n" style="width:120px" dir="ltr" type="number" step="0.01" value="' + esc(s.val || '') + '" oninput="ntRec().val=this.value"></div>' +
+    (s.kind == 'pct' ? '<div><label class="mut" style="display:block;font-size:12px">النسبة على</label>' +
+      '<select class="spi" style="width:210px" onchange="ntSet(\'base\',this.value)">' +
+      '<option value="gross"' + (s.base != 'net' ? ' selected' : '') + '>إجمالي الفواتير (شامل الضريبة)</option>' +
+      '<option value="net"' + (s.base == 'net' ? ' selected' : '') + '>صافي الفواتير بعد الخصم</option></select></div>' : '') +
+    '<div><label class="mut" style="display:block;font-size:12px">الشهر</label>' +
+    '<select class="spi" onchange="ntSet(\'month\',this.value)">' + monthsList().map(function (x) {
+      return '<option value="' + x + '"' + (x == s.month ? ' selected' : '') + '>' + x + '</option>'
+    }).join('') + '</select></div>' +
+    '</div>' +
+    '<div class="row" style="margin-top:8px;gap:8px;align-items:center">' +
+    '<input class="spi" style="flex:1;min-width:280px" placeholder="ملاحظة (اختياري)" value="' + esc(s.note || '') + '" oninput="ntRec().note=this.value">' +
+    '<button class="pri sm" onclick="ntSave()">حفظ الخصم المجدول</button></div>' +
+    '<div class="hint">الخصم بيتحسب على أساس النسبة اللي تختارها وقت الترحيل، وبينزل في خصومات مطالبة الشهر اللي تحدده. لو نفس اسم الخصم موجود في بنود العقد أو في الكشف، البرنامج مايحسبهوش تاني وبيعلّمه «مكرر».</div></div>';
+  var fsup = (A.ntF && A.ntF.sup) || '', fmon = (A.ntF && A.ntF.month) || '';
+  var L = ntList().filter(function (n) { return (!fsup || n.sup == fsup) && (!fmon || n.month == fmon) })
+    .sort(function (a, b) { return String(b.at || 0) - String(a.at || 0) });
+  var rows = L.map(function (n) {
+    var st = ntState(n);
     return '<tr><td>' + esc(n.supName || '—') + '</td><td dir="ltr">' + esc(n.month || '') + '</td>' +
-      '<td>' + esc(n.lineName || '—') + (n.kind ? ' <span class="mut">(' + esc(ntValTxt(n)) + ')</span>' : '') + '</td>' +
-      '<td>' + esc(n.note || '') + '</td><td>' + esc(n.byName || '') + '</td>' +
-      '<td class="acts"><button class="sm" onclick="ntOpen(\'' + esc(n.sup) + '\',\'' + esc(n.month || '') + '\')">تعديل المورد</button> ' +
+      '<td>' + esc(n.name || '') + '</td>' +
+      '<td class="n">' + esc(n.kind == 'pct' ? f2(n.val) + '%' : f2(n.val)) + '</td>' +
+      '<td class="mut">' + esc(ntBaseTxt(n)) + '</td>' +
+      '<td>' + esc(n.note || '') + '</td>' +
+      '<td>' + (st.s == 'ok' ? '<span class="tag t-ok">' + esc(st.t) + '</span>' : (st.s == 'dup' ? '<span class="tag t-warn">' + esc(st.t) + '</span>' : '<span class="tag t-mut">' + esc(st.t) + '</span>')) + '</td>' +
+      '<td class="acts"><button class="sm" onclick="ntOpen(\'' + esc(n.sup) + '\',\'' + esc(n.month || '') + '\')">جديد لنفس المورد</button> ' +
       '<button class="sm no" onclick="ntDel(\'' + esc(n.id) + '\')">حذف</button></td></tr>'
   }).join('');
-  var filt = '<div class="card"><div class="hd">الملاحظات (' + L.length + ')</div>' +
+  var filt = '<div class="card"><div class="hd">الخصومات المجدولة (' + L.length + ')</div>' +
     '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">' +
     '<select onchange="A.ntF=A.ntF||{};A.ntF.sup=this.value;render()"><option value="">كل الموردين</option>' +
-    (A.sups || []).map(function (x) { return '<option value="' + esc(x.id) + '"' + (fsup == x.id ? ' selected' : '') + '>' + esc(x.name || '') + '</option>' }).join('') + '</select>' +
+    sups.map(function (x) { return '<option value="' + esc(x.id) + '"' + (fsup == x.id ? ' selected' : '') + '>' + esc(x.name || '') + '</option>' }).join('') + '</select>' +
     '<select onchange="A.ntF=A.ntF||{};A.ntF.month=this.value;render()"><option value="">كل الشهور</option>' +
     monthsList().map(function (x) { return '<option value="' + x + '"' + (fmon == x ? ' selected' : '') + '>' + x + '</option>' }).join('') + '</select></div>' +
-    '<div class="sc"><table class="spt sptw"><thead><tr><th>المورد</th><th>الشهر</th><th>بند الخصم</th><th>الملاحظة</th><th>اللي كتب</th><th></th></tr></thead><tbody>' +
-    (rows || '<tr><td colspan="6" class="mut">مفيش ملاحظات لسه.</td></tr>') + '</tbody></table></div></div>';
+    '<div class="sc"><table class="spt sptw"><thead><tr><th>المورد</th><th>الشهر</th><th>اسم الخصم</th><th>القيمة</th><th>الأساس</th><th>الملاحظة</th><th>الحالة</th><th></th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="8" class="mut">مفيش خصومات مجدولة لسه.</td></tr>') + '</tbody></table></div></div>';
   return '<div class="shell"><aside class="side">' + supAside() + '</aside><main class="main">' +
-    '<div class="bar"><div class="ttl">ملاحظات الخصومات</div><div class="acts">' +
-    '<button class="sm" onclick="printNotes()">طباعة الملاحظات</button></div></div>' +
+    '<div class="bar"><div class="ttl">ملاحظات وخصومات مجدولة</div><div class="acts">' +
+    '<button class="sm" onclick="printNotes()">طباعة</button></div></div>' +
     form + filt + '</main></div>'
 }
 function printNotes() {
-  var fsup = A.ntF && A.ntF.sup ? A.ntF.sup : '';
-  var fmon = A.ntF && A.ntF.month ? A.ntF.month : '';
-  var L = ntOf(fsup, fmon ? fmon + '-01' : '', fmon ? fmon + '-31' : '');
-  if (!L.length) { toast('مفيش ملاحظات تطلع'); return }
+  var fsup = (A.ntF && A.ntF.sup) || '', fmon = (A.ntF && A.ntF.month) || '';
+  var L = ntList().filter(function (n) { return (!fsup || n.sup == fsup) && (!fmon || n.month == fmon) });
+  if (!L.length) { toast('مفيش خصومات مجدولة تطلع'); return }
   var rows = L.map(function (n) {
     return '<tr><td>' + esc(n.supName || '—') + '</td><td dir="ltr">' + esc(n.month || '') + '</td>' +
-      '<td>' + esc(n.lineName || '—') + (n.kind ? ' (' + esc(ntValTxt(n)) + ')' : '') + '</td><td>' + esc(n.note || '') + '</td></tr>'
+      '<td>' + esc(n.name || '') + '</td><td class="n">' + esc(n.kind == 'pct' ? f2(n.val) + '%' : f2(n.val)) + '</td>' +
+      '<td>' + esc(ntBaseTxt(n)) + '</td><td>' + esc(n.note || '') + '</td></tr>'
   }).join('');
-  doPrintSheet('<div class="st">' + sheetHead('ملاحظات على خصومات الموردين',
+  doPrintSheet('<div class="st">' + sheetHead('خصومات مجدولة على الموردين',
     '<div>الفترة: ' + esc(fmon || 'كل الشهور') + '</div><div>تاريخ الطباعة: <span dir="ltr">' + ymd(new Date()) + '</span></div>') +
-    '<table class="sttbl"><thead><tr><th>المورد</th><th>الشهر</th><th>بند الخصم</th><th>الملاحظة</th></tr></thead><tbody>' +
+    '<table class="sttbl"><thead><tr><th>المورد</th><th>الشهر</th><th>اسم الخصم</th><th>القيمة</th><th>الأساس</th><th>الملاحظة</th></tr></thead><tbody>' +
     rows + '</tbody></table></div>')
 }
 
