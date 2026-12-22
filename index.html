@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v94ba5d0712";
+var BUILD="v46fd6444a5";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -10834,18 +10834,38 @@ function svUnderCost(o) {
   return { rows: rows, unsure: unsure, loss: tot, qty: qtot }
 }
 /* ---------- جرد الأصناف ---------- */
+/* ---------- جرد أول المدة ونهاية المدة ---------- */
+function svCountByKind(period, kind) {
+  var L = svCounts().filter(function (c) {
+    var k = c.kind || 'close';
+    if (k != kind) return false;
+    if (period && String(c.period || '').slice(0, 7) && String(c.period || '').slice(0, 7) != period) return false;
+    if (period && !c.period && String(c.date || '').slice(0, 7) != period) return false;
+    return true
+  });
+  return L.length ? L[L.length - 1] : null
+}
 function svStock(o) {
   o = o || {};
-  var idx = svPurchIdx(o), stock = {}, cnt = svCountGet(o.count);
+  var per = o.period || (o.from ? String(o.from).slice(0, 7) : svMonth());
+  var from = per + '-01', to = spEnd(per);
+  var idx = svPurchIdx({ from: from, to: to, sup: o.sup });
+  var openC = svCountByKind(per, 'open'), closeC = svCountByKind(per, 'close');
+  var stock = {};
   Object.keys(idx).forEach(function (k) {
     var e = idx[k];
-    stock[k] = { key: k, name: e.name, code: e.code, supName: e.supName, bought: e.qty, cost: e.lastPrice, sold: 0, soldVal: 0 }
+    stock[k] = { key: k, name: e.name, code: e.code, supName: e.supName, bought: e.qty, cost: e.lastPrice, sold: 0, soldVal: 0, open: 0 }
   });
-  svSalesLines(o).forEach(function (L) {
+  /* أصناف موجودة في جرد أول المدة ومش مشتراة في الفترة لازم تظهر برضه */
+  if (openC) Object.keys(openC.items || {}).forEach(function (k) {
+    if (!stock[k]) stock[k] = { key: k, name: (idx[k] || {}).name || svKeyLabel(k), code: (idx[k] || {}).code || '', bought: 0, cost: (idx[k] || {}).lastPrice || 0, sold: 0, soldVal: 0, open: 0 }
+  });
+  var nmIdx = svNameIdx(idx);
+  svSalesLines({ from: from, to: to }).forEach(function (L) {
     if (o.item && L.key != o.item) return;
     var e = stock[L.key];
     if (!e) {
-      var nm = svNameIdx(idx)[svNmKey(L.n)] || [];
+      var nm = nmIdx[svNmKey(L.n)] || [];
       if (nm.length == 1) e = stock[nm[0]];
     }
     if (!e) return;
@@ -10854,19 +10874,24 @@ function svStock(o) {
   var rows = [], shortQ = 0, shortV = 0, overQ = 0, overV = 0;
   Object.keys(stock).forEach(function (k) {
     var e = stock[k];
-    e.close = r2(e.bought - e.sold);
+    e.open = openC && openC.items && openC.items[k] != null ? spn(openC.items[k]) : 0;
+    e.close = r2(e.open + e.bought - e.sold);          /* الرصيد الدفتري */
     e.value = r2(e.close * (e.cost || 0));
-    if (cnt && cnt.items && cnt.items[k] != null) {
-      e.counted = spn(cnt.items[k]);
+    if (closeC && closeC.items && closeC.items[k] != null) {
+      e.counted = spn(closeC.items[k]);
       e.diff = r2(e.counted - e.close);
       e.diffVal = r2(e.diff * (e.cost || 0));
       if (e.diff < -0.004) { shortQ = r2(shortQ + e.diff); shortV = r2(shortV + e.diffVal) }
       else if (e.diff > 0.004) { overQ = r2(overQ + e.diff); overV = r2(overV + e.diffVal) }
     }
+    if (o.item && k != o.item) return;
     rows.push(e)
   });
   rows.sort(function (a, b) { return Math.abs(b.diffVal || b.value) - Math.abs(a.diffVal || a.value) });
-  return { rows: rows, shortQ: shortQ, shortV: shortV, overQ: overQ, overV: overV, count: cnt }
+  return {
+    rows: rows, shortQ: shortQ, shortV: shortV, overQ: overQ, overV: overV,
+    openC: openC, closeC: closeC, period: per, from: from, to: to, noOpen: !openC, noClose: !closeC
+  }
 }
 /* ---------- الجرد: مستقل بتاريخ ---------- */
 function svCounts() { if (!A.counts) A.counts = []; return A.counts }
@@ -10876,7 +10901,11 @@ function svCountGet(id) {
 }
 function svCountNew() {
   var d = ymd(new Date());
-  var rec = { id: 'cn' + Date.now().toString(36), date: d, at: Date.now(), by: A.uid || '', byName: A.name || '', items: {} };
+  var rec = {
+    id: 'cn' + Date.now().toString(36), date: d, at: Date.now(), by: A.uid || '', byName: A.name || '', items: {},
+    kind: (svS().cntKind == 'open' ? 'open' : 'close'),
+    period: String((svS().inv && svS().inv.period) || d.slice(0, 7))
+  };
   svCounts().push(rec);
   W('acfg/counts', { list: svCounts() }).then(function () { svS().cntOpen = rec.id; svS().tab = 'inv'; render() }, function () { toast('تعذّر حفظ الجرد') })
 }
@@ -10934,9 +10963,14 @@ function svCntLink(rows) {
   });
   return rows || []
 }
-function svCntPick() { var el = document.getElementById('sv_cnt_file'); if (el) el.click() }
-function svCntRead(input) {
+function svCntPick(kind) {
+  svS().cntKind = (kind == 'open' ? 'open' : 'close');
+  var el = document.getElementById('sv_cnt_' + (kind == 'open' ? 'open' : 'close'));
+  if (el) el.click()
+}
+function svCntRead(input, kind) {
   var f = input && input.files && input.files[0]; if (!f) return;
+  svS().cntKind = (kind == 'open' ? 'open' : 'close');
   var s = svS(); s.busy = 1; s.errs = []; s.cntPrev = null; render();
   var name = String(f.name || '').toLowerCase();
   var done = function (res) {
@@ -10993,10 +11027,11 @@ function svCntPost() {
     else unsure.push({ n: r.n || '', c: r.c || '', q: spn(r.q), why: r.why || 'محتاج تأكيد' })
   });
   if (!n && !unsure.length) { toast('مفيش صفوف صالحة'); return }
+  var per = String((s.inv && s.inv.period) || (s.cntPrev.date || '').slice(0, 7) || svMonth()).slice(0, 7);
   var rec = {
     id: 'cn' + Date.now().toString(36), date: s.cntPrev.date || ymd(new Date()), at: Date.now(),
     by: A.uid || '', byName: A.name || '', items: items, unsure: unsure,
-    src: 'file', file: s.cntPrev.file || ''
+    src: 'file', file: s.cntPrev.file || '', kind: (s.cntKind == 'open' ? 'open' : 'close'), period: per
   };
   svCounts().push(rec);
   W('acfg/counts', { list: svCounts() }).then(function () {
@@ -11014,6 +11049,146 @@ function svCntFix(cid, i, key) {
   c.items[key] = spn(c.items[key] || 0) + spn(u.q);
   c.unsure.splice(i, 1);
   W('acfg/counts', { list: svCounts() }).then(function () { toast('اتأكد الصنف واتضاف للجرد'); render() }, function () { toast('تعذّر الحفظ') })
+}
+
+/* ---------- جرد أول المدة ونهاية المدة ---------- */
+function svCountByKind(period, kind) {
+  var L = svCounts().filter(function (c) {
+    var k = c.kind || 'close';
+    if (k != kind) return false;
+    if (period && String(c.period || '').slice(0, 7) && String(c.period || '').slice(0, 7) != period) return false;
+    if (period && !c.period && String(c.date || '').slice(0, 7) != period) return false;
+    return true
+  });
+  return L.length ? L[L.length - 1] : null
+}
+function svStock(o) {
+  o = o || {};
+  var per = o.period || (o.from ? String(o.from).slice(0, 7) : svMonth());
+  var from = per + '-01', to = spEnd(per);
+  var idx = svPurchIdx({ from: from, to: to, sup: o.sup });
+  var openC = svCountByKind(per, 'open'), closeC = svCountByKind(per, 'close');
+  var stock = {};
+  Object.keys(idx).forEach(function (k) {
+    var e = idx[k];
+    stock[k] = { key: k, name: e.name, code: e.code, supName: e.supName, bought: e.qty, cost: e.lastPrice, sold: 0, soldVal: 0, open: 0 }
+  });
+  /* أصناف موجودة في جرد أول المدة ومش مشتراة في الفترة لازم تظهر برضه */
+  if (openC) Object.keys(openC.items || {}).forEach(function (k) {
+    if (!stock[k]) stock[k] = { key: k, name: (idx[k] || {}).name || svKeyLabel(k), code: (idx[k] || {}).code || '', bought: 0, cost: (idx[k] || {}).lastPrice || 0, sold: 0, soldVal: 0, open: 0 }
+  });
+  var nmIdx = svNameIdx(idx);
+  svSalesLines({ from: from, to: to }).forEach(function (L) {
+    if (o.item && L.key != o.item) return;
+    var e = stock[L.key];
+    if (!e) {
+      var nm = nmIdx[svNmKey(L.n)] || [];
+      if (nm.length == 1) e = stock[nm[0]];
+    }
+    if (!e) return;
+    e.sold += L.q; e.soldVal += L.q * L.p
+  });
+  var rows = [], shortQ = 0, shortV = 0, overQ = 0, overV = 0;
+  Object.keys(stock).forEach(function (k) {
+    var e = stock[k];
+    e.open = openC && openC.items && openC.items[k] != null ? spn(openC.items[k]) : 0;
+    e.close = r2(e.open + e.bought - e.sold);          /* الرصيد الدفتري */
+    e.value = r2(e.close * (e.cost || 0));
+    if (closeC && closeC.items && closeC.items[k] != null) {
+      e.counted = spn(closeC.items[k]);
+      e.diff = r2(e.counted - e.close);
+      e.diffVal = r2(e.diff * (e.cost || 0));
+      if (e.diff < -0.004) { shortQ = r2(shortQ + e.diff); shortV = r2(shortV + e.diffVal) }
+      else if (e.diff > 0.004) { overQ = r2(overQ + e.diff); overV = r2(overV + e.diffVal) }
+    }
+    if (o.item && k != o.item) return;
+    rows.push(e)
+  });
+  rows.sort(function (a, b) { return Math.abs(b.diffVal || b.value) - Math.abs(a.diffVal || a.value) });
+  return {
+    rows: rows, shortQ: shortQ, shortV: shortV, overQ: overQ, overV: overV,
+    openC: openC, closeC: closeC, period: per, from: from, to: to, noOpen: !openC, noClose: !closeC
+  }
+}
+/* ---------- تصدير تقريري الأصناف ---------- */
+function svInvTableRows(R) {
+  var out = [['الصنف', 'الكود', 'أول المدة', 'مشتريات', 'مبيعات', 'الرصيد الدفتري', 'آخر سعر شراء', 'جرد نهاية المدة', 'الفرق', 'قيمة الفرق']];
+  R.rows.forEach(function (e) {
+    out.push([e.name || svKeyLabel(e.key), e.code || '', xlNum(e.open), xlNum(e.bought), xlNum(e.sold),
+      xlNum(e.close), xlNum(e.cost || 0), e.counted != null ? xlNum(e.counted) : '', e.diff != null ? xlNum(e.diff) : '', e.diffVal != null ? xlNum(e.diffVal) : ''])
+  });
+  out.push([]);
+  out.push(['إجمالي كمية العجز', xlNum(Math.abs(R.shortQ)), 'إجمالي قيمة العجز', xlNum(R.shortV)]);
+  out.push(['إجمالي كمية الزيادة', xlNum(R.overQ), 'إجمالي قيمة الزيادة', xlNum(R.overV)]);
+  return out
+}
+function svUcTableRows(R) {
+  var out = [['التاريخ', 'الصنف', 'الكود', 'الكمية', 'سعر البيع', 'التكلفة', 'الفرق', 'الخسارة']];
+  R.rows.forEach(function (r) {
+    out.push([r.date || '', r.n || '', r.c || '', xlNum(r.q), xlNum(r.p), xlNum(r.cost), xlNum(r.diff), xlNum(r.loss)])
+  });
+  out.push([]);
+  out.push(['إجمالي الخسارة', xlNum(R.loss), 'بنود', R.rows.length, 'كمية', xlNum(R.qty)]);
+  return out
+}
+function svXlInv() {
+  var o = svOpts('inv'), R = svStock(o);
+  var head = [['تقرير جرد الأصناف'], ['الشركة', coName()], ['الفترة', R.period],
+    ['جرد أول المدة', R.openC ? (R.openC.date || '') : 'مفيش — اتحسب صفر'],
+    ['جرد نهاية المدة', R.closeC ? (R.closeC.date || '') : 'مفيش'], ['تاريخ التصدير', xlDateTag()], []];
+  xlBookDownload('جرد-الأصناف-' + R.period + '-' + xlDateTag() + '.xlsx',
+    [{ name: 'جرد الأصناف', rows: head.concat(svInvTableRows(R)), widths: [30, 12, 11, 11, 11, 13, 13, 14, 11, 12] }]);
+  try { aud('تصدير Excel جرد', '', '', R.period + ' · ' + R.rows.length + ' صنف') } catch (e) { }
+}
+function svXlUc() {
+  var o = svOpts('uc'), R = svUnderCost(o);
+  var head = [['تقرير أندر كوست'], ['الشركة', coName()], ['من', o.from || ''], ['إلى', o.to || ''],
+    ['إجمالي الخسارة', xlNum(R.loss)], ['تاريخ التصدير', xlDateTag()], []];
+  xlBookDownload('أندر-كوست-' + (o.from || xlDateTag()) + '.xlsx',
+    [{ name: 'أندر كوست', rows: head.concat(svUcTableRows(R)), widths: [12, 28, 12, 10, 12, 12, 10, 12] }]);
+  try { aud('تصدير Excel أندر كوست', '', '', (o.from || '') + '→' + (o.to || '')) } catch (e) { }
+}
+function svInvSheetHTML(R) {
+  var rows = R.rows.map(function (e) {
+    var d = e.diff != null ? (e.diff < -0.004 ? '<b style="color:#b91c1c">' + f2(e.diff) + '</b>' : (e.diff > 0.004 ? '<b style="color:#1d7a46">+' + f2(e.diff) + '</b>' : '0.00')) : '—';
+    var dv = e.diffVal != null ? (e.diffVal < -0.004 ? '<b style="color:#b91c1c">' + f2(e.diffVal) + '</b>' : (e.diffVal > 0.004 ? '<b style="color:#1d7a46">+' + f2(e.diffVal) + '</b>' : '0.00')) : '—';
+    return '<tr><td>' + esc(e.name || svKeyLabel(e.key)) + '</td><td dir="ltr">' + esc(e.code || '') + '</td>' +
+      '<td class="n">' + f2(e.open) + '</td><td class="n">' + f2(e.bought) + '</td><td class="n">' + f2(e.sold) + '</td>' +
+      '<td class="n">' + f2(e.close) + '</td><td class="n">' + f2(e.cost || 0) + '</td>' +
+      '<td class="n">' + (e.counted != null ? f2(e.counted) : '—') + '</td><td class="n">' + d + '</td><td class="n">' + dv + '</td></tr>'
+  }).join('');
+  return '<div class="st">' + sheetHead('تقرير جرد الأصناف',
+    '<div>الفترة: <span dir="ltr">' + esc(R.period) + '</span></div>' +
+    '<div>جرد أول المدة: ' + (R.openC ? '<span dir="ltr">' + esc(R.openC.date || '') + '</span>' : '<b>مفيش — اتحسب صفر</b>') + '</div>' +
+    '<div>جرد نهاية المدة: ' + (R.closeC ? '<span dir="ltr">' + esc(R.closeC.date || '') + '</span>' : '<b>مفيش</b>') + '</div>' +
+    '<div>تاريخ الطباعة: <span dir="ltr">' + today + '</span></div>') +
+    '<div class="stnote">الرصيد الدفتري = أول المدة + المشتريات − المبيعات. الفرق = جرد نهاية المدة − الرصيد الدفتري، وقيمته = الكمية × آخر سعر شراء.</div>' +
+    '<table class="sttbl"><thead><tr><th>الصنف</th><th>الكود</th><th>أول المدة</th><th>مشتريات</th><th>مبيعات</th><th>الرصيد الدفتري</th><th>آخر سعر شراء</th><th>جرد نهاية المدة</th><th>الفرق</th><th>قيمة الفرق</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="10" class="c">مفيش أصناف في الفترة دي</td></tr>') +
+    '<tr class="tot"><td colspan="8" class="c">إجمالي العجز / الزيادة</td><td class="n">' + f2(R.shortQ) + ' / ' + f2(R.overQ) + '</td><td class="n">' + f2(R.shortV) + ' / ' + f2(R.overV) + '</td></tr></tbody></table></div>'
+}
+function svUcSheetHTML(R) {
+  var rows = R.rows.map(function (r) {
+    return '<tr><td dir="ltr">' + esc(r.date || '') + '</td><td>' + esc(r.n || '') + '</td><td dir="ltr">' + esc(r.c || '') + '</td>' +
+      '<td class="n">' + f2(r.q) + '</td><td class="n">' + f2(r.p) + '</td><td class="n">' + f2(r.cost) + '</td>' +
+      '<td class="n">' + f2(r.diff) + '</td><td class="n"><b>' + f2(r.loss) + '</b></td></tr>'
+  }).join('');
+  return '<div class="st">' + sheetHead('تقرير أندر كوست',
+    '<div>الفترة: من <span dir="ltr">' + esc(R.from || '') + '</span> إلى <span dir="ltr">' + esc(R.to || '') + '</span></div>' +
+    '<div>تاريخ الطباعة: <span dir="ltr">' + today + '</span></div>') +
+    '<div class="stnote">بنود اتباعت بأقل من آخر سعر شراء، مرتبة بالأكبر خسارة.</div>' +
+    '<table class="sttbl"><thead><tr><th>التاريخ</th><th>الصنف</th><th>الكود</th><th>الكمية</th><th>سعر البيع</th><th>التكلفة</th><th>الفرق</th><th>الخسارة</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="8" class="c">مفيش بنود تحت التكلفة</td></tr>') +
+    '<tr class="tot"><td colspan="7" class="c">إجمالي الخسارة</td><td class="n">' + f2(R.loss) + '</td></tr></tbody></table></div>'
+}
+function svPdfInv() {
+  var R = svStock(svOpts('inv'));
+  pdfSheetHTML(svInvSheetHTML(R), 'جرد-الأصناف-' + R.period + '.pdf', 'جرد الأصناف')
+}
+function svPdfUc() {
+  var o = svOpts('uc'), R = svUnderCost(o);
+  R.from = o.from; R.to = o.to;
+  pdfSheetHTML(svUcSheetHTML(R), 'أندر-كوست-' + (o.from || xlDateTag()) + '.pdf', 'أندر كوست')
 }
 
 /* ---------- الشاشة ---------- */
@@ -11103,6 +11278,10 @@ function svViewUc(s) {
       allOpts.map(function (e) { return '<option value="' + esc(e.key) + '">' + esc(e.name || svKeyLabel(e.key)) + (e.code ? ' · ' + esc(e.code) : '') + '</option>' }).join('') + '</select></td></tr>'
   }).join('');
   return svFilters(o, true) +
+    '<div class="card"><div class="row" style="justify-content:flex-end;gap:6px">' +
+    '<button class="sm" onclick="svXlUc()">Excel</button>' +
+    '<button class="sm" onclick="svPdfUc()">PDF</button>' +
+    '<button class="sm" onclick="doPrintSheet(svUcSheetHTML(Object.assign(svUnderCost(svOpts(\'uc\')),{from:svOpts(\'uc\').from,to:svOpts(\'uc\').to})))">طباعة</button></div></div>' +
     '<div class="kpis">' +
     '<div class="kpi accent"><div class="kpi-l">إجمالي الخسارة</div><div class="kpi-v">' + f2(R.loss) + '</div></div>' +
     '<div class="kpi"><div class="kpi-l">بنود تحت التكلفة</div><div class="kpi-v">' + R.rows.length + '</div></div>' +
@@ -11121,15 +11300,19 @@ function svMapSet(from, to) {
   W('acfg/itemmap', { map: A.sv.map }).then(function () { toast('اتأكد الصنف'); render() }, function () { toast('تعذّر الحفظ') })
 }
 function svViewInv(s) {
-  var o = svOpts('inv'), R = svStock(o), cnt = R.count;
-  var cntOpts = svCounts().map(function (c) { return '<option value="' + esc(c.id) + '"' + ((s.cntOpen || (cnt && cnt.id)) == c.id ? ' selected' : '') + '>' + esc(c.date || '') + (c.src == 'file' ? ' · شيت' : ' · يدوي') + '</option>' }).join('');
-  var idxAll = svPurchIdx({}), allOpts = Object.keys(idxAll).map(function (k) { return idxAll[k] }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar') }).slice(0, 500);
-  /* معاينة شيت الجرد */
+  var per = (s.inv && s.inv.period) || svMonth();
+  var o = svOpts('inv'); o.period = per; o.from = per + '-01'; o.to = spEnd(per);
+  var R = svStock(o), cnt = R.closeC;
+  var mos = (function () { var a = monthsList().slice(0, 18); if (a.indexOf(per) < 0) a.unshift(per); return a })().map(function (m) {
+    return '<option value="' + m + '"' + (m == per ? ' selected' : '') + '>' + m + '</option>'
+  }).join('');
+  var allOpts = (function () { var idx = svPurchIdx({}); return Object.keys(idx).map(function (k) { return idx[k] }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar') }).slice(0, 500) })();
   var pv = '';
   if (s.cntPrev) {
+    var okN = s.cntPrev.rows.filter(function (r) { return r.state == 'ok' }).length;
     var pr = s.cntPrev.rows.map(function (r, i) {
       var ok = r.state == 'ok';
-      var sel = ok ? '<span class="tag t-ok">' + esc((idxAll[r.key] || {}).name || svKeyLabel(r.key)) + '</span>'
+      var sel = ok ? '<span class="tag t-ok">' + esc((svPurchIdx({})[r.key] || {}).name || svKeyLabel(r.key)) + '</span>'
         : '<select class="spi" style="width:210px" onchange="svCntPrevKey(' + i + ',this.value)"><option value="">اختار الصنف الصح</option>' +
         allOpts.map(function (e) { return '<option value="' + esc(e.key) + '">' + esc(e.name || svKeyLabel(e.key)) + (e.code ? ' · ' + esc(e.code) : '') + '</option>' }).join('') + '</select>';
       return '<tr><td><input class="spi" style="width:210px" value="' + esc(r.n || '') + '" onchange="svCntPrevSet(' + i + ',\'n\',this.value)"></td>' +
@@ -11138,8 +11321,7 @@ function svViewInv(s) {
         '<td>' + sel + (ok ? '' : ' <span class="tag t-warn">' + esc(r.why || 'غير مؤكد') + '</span>') + '</td>' +
         '<td><button class="sm no" onclick="svCntPrevDel(' + i + ')">حذف</button></td></tr>'
     }).join('');
-    var okN = s.cntPrev.rows.filter(function (r) { return r.state == 'ok' }).length;
-    pv = '<div class="card"><div class="hd">معاينة شيت الجرد · ' + esc(s.cntPrev.file || '') + '</div>' +
+    pv = '<div class="card"><div class="hd">معاينة شيت ' + (s.cntKind == 'open' ? 'أول المدة' : 'نهاية المدة') + ' · ' + esc(s.cntPrev.file || '') + '</div>' +
       '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">' +
       '<div><label class="mut" style="display:block;font-size:12px">تاريخ الجرد</label>' +
       '<input class="spi" type="date" style="width:150px" value="' + esc(s.cntPrev.date || '') + '" onchange="svS().cntPrev.date=this.value;render()"></div>' +
@@ -11158,38 +11340,51 @@ function svViewInv(s) {
       allOpts.map(function (e) { return '<option value="' + esc(e.key) + '">' + esc(e.name || svKeyLabel(e.key)) + (e.code ? ' · ' + esc(e.code) : '') + '</option>' }).join('') + '</select></td></tr>'
   }).join('');
   var rows = R.rows.map(function (e) {
-    var cntIn = cnt ? '<input class="spi n" style="width:90px" dir="ltr" type="number" step="0.001" value="' + (e.counted != null ? esc(e.counted) : '') + '" onchange="svCountSet(\'' + esc(e.key) + '\',this.value)">' : '<span class="mut">—</span>';
     var dif = e.diff != null ? (e.diff < -0.004 ? '<span style="color:#b91c1c">' + f2(e.diff) + '</span>' : (e.diff > 0.004 ? '<span style="color:#1d7a46">+' + f2(e.diff) + '</span>' : '0.00')) : '<span class="mut">—</span>';
     var difV = e.diffVal != null ? (e.diffVal < -0.004 ? '<span style="color:#b91c1c">' + f2(e.diffVal) + '</span>' : (e.diffVal > 0.004 ? '<span style="color:#1d7a46">+' + f2(e.diffVal) + '</span>' : '0.00')) : '<span class="mut">—</span>';
     return '<tr><td>' + esc(e.name || svKeyLabel(e.key)) + '</td><td dir="ltr" class="c">' + esc(e.code || '') + '</td>' +
-      '<td class="n">' + f2(e.bought) + '</td><td class="n">' + f2(e.sold) + '</td><td class="n b">' + f2(e.close) + '</td>' +
-      '<td class="n">' + f2(e.cost || 0) + '</td><td class="n">' + f2(e.value) + '</td><td class="c">' + cntIn + '</td><td class="n">' + dif + '</td><td class="n">' + difV + '</td></tr>'
+      '<td class="n">' + f2(e.open) + '</td><td class="n">' + f2(e.bought) + '</td><td class="n">' + f2(e.sold) + '</td>' +
+      '<td class="n b">' + f2(e.close) + '</td><td class="n">' + f2(e.cost || 0) + '</td>' +
+      '<td class="n">' + (e.counted != null ? f2(e.counted) : '<span class="mut">—</span>') + '</td>' +
+      '<td class="n">' + dif + '</td><td class="n">' + difV + '</td></tr>'
   }).join('');
-  return svFilters(o, true) +
-    '<div class="card"><div class="hd">رفع شيت جرد الشركة</div>' +
-    '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">' +
-    '<input type="file" id="sv_cnt_file" accept=".csv,.txt,.xlsx,.xls,.html,.htm" style="max-width:280px" onchange="svCntRead(this)">' +
-    '<button class="sm pri" onclick="svCntPick()">اقرأ شيت الجرد</button>' +
+  var warn = R.noOpen
+    ? '<div class="card warnc"><div><b>مفيش جرد أول المدة للفترة ' + esc(per) + '</b> — الحساب بدأ من صفر. ارفع شيت أول المدة فوق عشان الأرقام تبقى مظبوطة.</div></div>'
+    : '';
+  var cntTag = '<span class="tag t-ok">أول المدة: ' + (R.openC ? esc(R.openC.date || '') : 'مفيش') + '</span> ' +
+    '<span class="tag ' + (R.closeC ? 't-ok' : 't-mut') + '">نهاية المدة: ' + (R.closeC ? esc(R.closeC.date || '') : 'مفيش') + '</span>';
+  return '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end">' +
+    '<div><label class="mut" style="display:block;font-size:12px">الفترة (شهر)</label>' +
+    '<select class="spi" onchange="svS().inv=svS().inv||{};svS().inv.period=this.value;svS().cntOpen=\'\';render()">' + mos + '</select></div>' +
+    '<div>' + cntTag + '</div>' +
+    '<div style="margin-inline-start:auto" class="row"><button class="sm" onclick="svXlInv()">Excel</button>' +
+    '<button class="sm" onclick="svPdfInv()">PDF</button>' +
+    '<button class="sm" onclick="doPrintSheet(svInvSheetHTML(svStock(svOpts(\'inv\'))))">طباعة</button></div>' +
+    '</div></div>' +
+    '<div class="card"><div class="hd">شيتات الجرد</div>' +
+    '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">' +
+    '<div style="flex:1 1 300px"><label class="mut" style="display:block;font-size:12px">جرد أول المدة</label>' +
+    '<div class="row" style="gap:6px"><input type="file" id="sv_cnt_open" accept=".csv,.txt,.xlsx,.xls,.html,.htm" style="max-width:230px" onchange="svCntRead(this,\'open\')">' +
+    '<button class="sm pri" onclick="svCntPick(\'open\')">اقرأ الشيت</button></div></div>' +
+    '<div style="flex:1 1 300px"><label class="mut" style="display:block;font-size:12px">جرد نهاية المدة</label>' +
+    '<div class="row" style="gap:6px"><input type="file" id="sv_cnt_close" accept=".csv,.txt,.xlsx,.xls,.html,.htm" style="max-width:230px" onchange="svCntRead(this,\'close\')">' +
+    '<button class="sm pri" onclick="svCntPick(\'close\')">اقرأ الشيت</button></div></div>' +
     '<button class="sm" onclick="svCountNew()">+ جرد يدوي فاضي</button>' +
     (s.busy ? '<span class="mut">بيقرا…</span>' : '') +
     '</div>' +
-    '<div class="hint" style="margin-top:6px">الشيت لازم يكون فيه: الصنف · الكمية (العدّ الفعلي) — والكود لو موجود. أي عمود زيادة بيتجاهله. الصنف بيتربط بالكود الأول وبعدين بالاسم المطبّع، واللي مش واضح بيروح «غير مؤكد».</div>' +
+    '<div class="hint" style="margin-top:6px">الشيت لازم يكون فيه: الصنف · الكمية (العدّ الفعلي) — والكود لو موجود. أي عمود زيادة بيتجاهله. الربط بالكود الأول وبعدين بالاسم المطبّع، واللي مش واضح بيروح «غير مؤكد».</div>' +
     (s.errs && s.errs.length ? '<div class="err show" style="margin-top:8px">' + s.errs.map(esc).join('<br>') + '</div>' : '') +
-    '</div>' + pv +
-    '<div class="card"><div class="hd">الجرد الفعلي</div><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">' +
-    '<div><label class="mut" style="display:block;font-size:12px">جرد</label><select class="spi" onchange="svS().cntOpen=this.value;render()"><option value="">أحدث جرد</option>' + cntOpts + '</select></div>' +
-    (cnt ? '<span class="tag t-ok">جرد ' + esc(cnt.date || '') + (cnt.src == 'file' ? ' · من شيت' : ' · يدوي') + '</span>' : '<span class="hint">مفيش جرد لسه — ارفع شيت أو ابدأ جرد يدوي.</span>') +
-    '</div></div>' +
+    '</div>' + pv + warn +
     '<div class="kpis">' +
     '<div class="kpi accent"><div class="kpi-l">إجمالي قيمة العجز</div><div class="kpi-v" style="color:#b91c1c">' + f2(R.shortV) + '</div></div>' +
     '<div class="kpi"><div class="kpi-l">إجمالي كمية العجز</div><div class="kpi-v">' + f2(Math.abs(R.shortQ)) + '</div></div>' +
     '<div class="kpi"><div class="kpi-l">إجمالي قيمة الزيادة</div><div class="kpi-v" style="color:#1d7a46">' + f2(R.overV) + '</div></div>' +
     '<div class="kpi"><div class="kpi-l">إجمالي كمية الزيادة</div><div class="kpi-v">' + f2(R.overQ) + '</div></div></div>' +
-    '<div class="card"><div class="hd">رصيد آخر المدة = الشراء − المبيعات · والفرق على آخر سعر شراء</div>' +
-    '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف</th><th class="c">الكود</th><th class="n">مشتريات</th><th class="n">مبيعات</th><th class="n">الرصيد</th><th class="n">آخر سعر شراء</th><th class="n">قيمة الرصيد</th><th class="c">عدّ الجرد</th><th class="n">الفرق</th><th class="n">قيمة الفرق</th></tr></thead><tbody>' +
+    '<div class="card"><div class="hd">الرصيد الدفتري = أول المدة + المشتريات − المبيعات · والفرق على آخر سعر شراء</div>' +
+    '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف</th><th class="c">الكود</th><th class="n">أول المدة</th><th class="n">مشتريات</th><th class="n">مبيعات</th><th class="n">الرصيد الدفتري</th><th class="n">آخر سعر شراء</th><th class="n">جرد نهاية المدة</th><th class="n">الفرق</th><th class="n">قيمة الفرق</th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="10" class="mut">مفيش أصناف في الفترة دي — محتاج فواتير شراء فيها بنود أصناف.</td></tr>') + '</tbody></table></div>' +
     '<div class="hint" style="margin-top:6px">الشراء من فواتير الموردين (نفس مصدر المطالبة)، والمبيعات من فواتير المبيعات. الفرق بالسالب = عجز، بالموجب = زيادة، وقيمته = الكمية × آخر سعر شراء.</div></div>' +
-    (unsure.length ? '<div class="card"><div class="hd">غير مؤكد في الجرد (' + unsure.length + ')</div>' +
+    (unsure.length ? '<div class="card"><div class="hd">غير مؤكد في جرد نهاية المدة (' + unsure.length + ')</div>' +
       '<div class="hint">الصفوف دي مش داخلة في حساب العجز والزيادة لحد ما تأكد الصنف بتاعها.</div>' +
       '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف في الشيت</th><th class="c">الكود</th><th class="n">الكمية</th><th>السبب</th><th>تأكيد الصنف</th></tr></thead><tbody>' + un + '</tbody></table></div></div>' : '')
 }
