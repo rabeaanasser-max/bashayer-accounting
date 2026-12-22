@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v50be1a3648";
+var BUILD="v59df3ae276";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -2910,7 +2910,7 @@ async function loadData(){
    if(g.ocrModel)A.ocrModel=g.ocrModel;if(g.ocrEngine)A.ocrEngine=g.ocrEngine;
    /* أمان: أي مفتاح قديم اتكتب في الإعدادات المشتركة بيتشال فورًا */
    if(g.ocrKey!==undefined&&g.ocrKey!==null&&g.ocrKey!==''){A.ocrPurged=1;try{W('acfg/settings',{ocrKey:FS.deleteField()},true)}catch(e){}}
-   if(g.turnCfg)A.turnCfg=g.turnCfg;if(g.buyCfg)A.buyCfg=g.buyCfg}
+   if(g.turnCfg)A.turnCfg=g.turnCfg;if(g.buyCfg)A.buyCfg=g.buyCfg;if(g.buyadj)A.buyadj=g.buyadj}
  }catch(e){}
  A.ocrKey=ocrKeyLoad();
  A.sups=[];A.all={};
@@ -2972,6 +2972,7 @@ async function loadData(){
   if(sm2.retOrd!=null)A.retOrd=sm2.retOrd;
   if(sm2.turnCfg)A.turnCfg=sm2.turnCfg;
   if(sm2.buyCfg)A.buyCfg=sm2.buyCfg;
+  if(sm2.buyadj)A.buyadj=sm2.buyadj;
   if(sm2.ocrModel)A.ocrModel=sm2.ocrModel;
   if(sm2.ocrEngine)A.ocrEngine=sm2.ocrEngine;
  }catch(e){A.mag=A.mag||{full:3000,half:1500,quarter:750}}
@@ -11569,6 +11570,134 @@ function svSalePrice(cost) {
   var m = svMargin();
   return m.mode == 'amt' ? r2(spn(cost) + m.val) : r2(spn(cost) * (1 + m.val / 100))
 }
+/* ===== إضافة الصنف + سجل تعديلات أسعار الشراء =====
+   الافتراضي هو الهامش العام. أي تعديل لأي صنف بيتسجل في سجل يومي بتاريخ التقرير
+   وبيتحفظ في إعدادات البرنامج، والتقرير بيرجع يقرأ منه. اليوم اللي بيترحّل بيتقفل
+   ومفيش تعديل فيه. مفيش «افتراضي مشترك للصنف» ولا تثبيت — التعديل مربوط باليوم. */
+function svAdjScopeOf(o) {
+  o = o || {};
+  var md = o.mode || 'day';
+  return md + '|' + (md == 'day' ? String(o.day || '') : (String(o.from || '') + '_' + String(o.to || ''))) + '|' + String(o.sup || '')
+}
+function svAdjScope() { return svAdjScopeOf(svS().buy || {}) }
+/* تاريخ السجل للتقرير: يوم التقرير، أو آخر يوم في الفترة */
+function svAdjDayOf(o) {
+  o = o || {};
+  return (o.mode || 'day') == 'day' ? String(o.day || '') : String(o.to || '')
+}
+function svAdjDay(scope) {
+  var p = String(scope || svAdjScope()).split('|');
+  return p[0] == 'day' ? String(p[1] || '') : String(String(p[1] || '').split('_')[1] || '')
+}
+function svAdjStore() { var s = svS(); s.buy = s.buy || {}; if (!s.buy.adj) s.buy.adj = {}; return s.buy.adj }
+function svAdjMapOf(scope) { var st = svAdjStore(); if (!st[scope]) st[scope] = {}; return st[scope] }
+function svAdjMap() { return svAdjMapOf(svAdjScope()) }
+/* ---- السجل المحفوظ ---- */
+function svAdjAll() { if (!A.buyadj) A.buyadj = {}; return A.buyadj }
+function svAdjDayLog(d) {
+  d = String(d || ''); var L = svAdjAll();
+  if (!L[d]) L[d] = { p: 0, r: {} };
+  if (!L[d].r) L[d].r = {};
+  return L[d]
+}
+function svAdjRowId(key, sup) { return String(key || '') + '|' + String(sup || '') }
+function svAdjLogged(key, sup, d) { return (svAdjDayLog(d).r || {})[svAdjRowId(key, sup)] || null }
+function svAdjPostedOf(d) { return !!svAdjDayLog(d).p }
+function svAdjPosted(scope) { return svAdjPostedOf(svAdjDay(scope)) }
+function svAdjSave() {
+  W('acfg/settings', { buyadj: A.buyadj }, true).then(null, function () { toast('تعذّر حفظ سجل التعديلات') })
+}
+/* ---- الإضافة الفعلية: جلسة التقرير ← السجل ← الهامش العام ---- */
+function svAdjOf(key, scope, sup) {
+  var sc = scope || svAdjScope();
+  var a = svAdjMapOf(sc)[key];
+  if (a && a.v != null && a.v !== '') return { m: (a.m == 'amt' ? 'amt' : 'pct'), v: spn(a.v), own: true, src: 'session' };
+  var lg = svAdjLogged(key, sup, svAdjDay(sc));
+  if (lg && lg.v != null && lg.v !== '') return { m: (lg.m == 'amt' ? 'amt' : 'pct'), v: spn(lg.v), own: true, src: 'log' };
+  var g = svMargin();
+  return { m: g.mode, v: g.val, own: false, src: 'margin' }
+}
+function svSaleOf(cost, key, scope, sup) {
+  var a = svAdjOf(key, scope, sup);
+  return a.m == 'amt' ? r2(spn(cost) + a.v) : r2(spn(cost) * (1 + a.v / 100))
+}
+function svAdjTxt(a) { return a.m == 'amt' ? ('+' + f2(a.v)) : (f2(a.v) + '%') }
+/* ---- تعديل / رجوع ---- */
+function svAdjSet(key, k, v, sup, meta) {
+  if (!key) return;
+  var sc = svAdjScope(), d = svAdjDay(sc);
+  if (svAdjPostedOf(d)) { toast('يوم ' + d + ' مرحّل — التعديل مقفول'); return }
+  meta = meta || {};
+  var before = svAdjOf(key, sc, sup);
+  var m = svAdjMap();
+  if (k == 'reset') {
+    delete m[key];
+    var r = svAdjDayLog(d).r, id = svAdjRowId(key, sup);
+    if (r[id]) { delete r[id]; svAdjSave() }
+  } else {
+    m[key] = m[key] || {};
+    if (k == 'm') m[key].m = (v == 'amt' ? 'amt' : 'pct');
+    else {
+      var t = String(v == null ? '' : v).trim();
+      if (t === '') { delete m[key]; var rr = svAdjDayLog(d).r, i2 = svAdjRowId(key, sup); if (rr[i2]) { delete rr[i2]; svAdjSave() } render(); return }
+      if (!m[key].m) m[key].m = svMargin().mode;
+      m[key].v = spn(t)
+    }
+    /* تسجيل في سجل اليوم */
+    var L = svAdjDayLog(d), id2 = svAdjRowId(key, sup), prev = L.r[id2];
+    L.r[id2] = {
+      k: key, c: String(meta.c || (prev && prev.c) || ''), n: String(meta.n || (prev && prev.n) || ''),
+      sup: String(sup || (prev && prev.sup) || ''),
+      m0: prev ? prev.m0 : before.m, v0: prev ? prev.v0 : before.v,
+      m: m[key].m, v: spn(m[key].v),
+      cost: spn(meta.cost != null ? meta.cost : (prev && prev.cost) || 0),
+      at: Date.now(), by: String(A.email || A.name || ''), md: (svS().buy || {}).mode || 'day'
+    };
+    svAdjSave()
+  }
+  render()
+}
+function svAdjFrom(el, k, v) {
+  if (!el || !el.getAttribute) return;
+  svAdjSet(el.getAttribute('data-k'), k, v, el.getAttribute('data-sup') || '',
+    { c: el.getAttribute('data-c') || '', n: el.getAttribute('data-n') || '', cost: el.getAttribute('data-cost') })
+}
+function svAdjCount() { return Object.keys(svAdjMap()).length }
+function svAdjClear() {
+  var sc = svAdjScope(), d = svAdjDay(sc);
+  if (svAdjPostedOf(d)) { toast('يوم ' + d + ' مرحّل — التعديل مقفول'); return }
+  svAdjStore()[sc] = {};
+  var L = svAdjDayLog(d);
+  Object.keys(L.r || {}).forEach(function (id) { if ((L.r[id] || {}).md != 'need' || true) delete L.r[id] });
+  svAdjSave(); render()
+}
+/* ---- الترحيل: يقفل اليوم ---- */
+function svAdjPost(d) {
+  d = String(d || svAdjDay(svAdjScope()));
+  var L = svAdjDayLog(d);
+  if (!Object.keys(L.r || {}).length) { toast('مفيش تعديلات في اليوم ده تترحّل'); return }
+  var n = Object.keys(L.r).length;
+  if (!confirm('ترحيل تعديلات ' + d + ' (' + n + ' صنف)؟ بعد الترحيل مفيش تعديل ولا رجوع في اليوم ده.')) return;
+  L.p = 1; svAdjSave(); toast('اترحّل يوم ' + d + ' — ' + n + ' صنف مقفولين'); render()
+}
+/* ---- صفوف تقرير السجل ---- */
+function svBuyLog(d, sup) {
+  d = String(d || ymd(new Date()));
+  var L = svAdjDayLog(d), rows = [];
+  Object.keys(L.r || {}).forEach(function (id) {
+    var r = L.r[id]; if (!r) return;
+    if (sup && String(r.sup || '') != String(sup)) return;
+    var cost = spn(r.cost), a0 = { m: r.m0, v: spn(r.v0) }, a1 = { m: r.m, v: spn(r.v) };
+    var s0 = a0.m == 'amt' ? r2(cost + a0.v) : r2(cost * (1 + a0.v / 100));
+    var s1 = a1.m == 'amt' ? r2(cost + a1.v) : r2(cost * (1 + a1.v / 100));
+    rows.push({ key: r.k, code: r.c, name: r.n, sup: r.sup, cost: cost,
+      add0: a0, add1: a1, sale0: s0, sale1: s1, diff: r2(s1 - s0),
+      under: (cost > 0 && s1 < r2(cost - 0.004)),
+      at: r.at || 0, by: r.by || '', md: r.md || 'day' })
+  });
+  rows.sort(function (a, b) { return (b.at || 0) - (a.at || 0) });
+  return { day: d, sup: sup || '', posted: !!L.p, rows: rows, n: rows.length }
+}
 /* تقرير المشتريات: الأصناف المطلوب شراؤها بأسعار الشراء + سعر البيع بالهامش */
 /* مشتريات يوم: بنود الفواتير المرفوعة (تاب رفع الفواتير) اللي تاريخها اليوم المختار */
 function svDayPurch(day, sup) {
@@ -11602,44 +11731,50 @@ function svDayPurch(day, sup) {
 }
 function svDayReport(day, sup) {
   var D = svDayPurch(day, sup), rows = [], totC = 0, totS = 0;
+  var sc = svAdjScopeOf({ mode: 'day', day: D.day, sup: sup });
   D.rows.forEach(function (r) {
-    var cost = spn(r.cost), sale = svSalePrice(cost), qty = spn(r.qty);
+    var cost = spn(r.cost), add = svAdjOf(r.key, sc, r.sup), sale = svSaleOf(cost, r.key, sc, r.sup), qty = spn(r.qty);
     var lineC = r2(qty * cost), lineS = r2(qty * sale);
     totC = r2(totC + lineC); totS = r2(totS + lineS);
-    rows.push({ name: r.name, code: r.code, sup: r.sup, qty: qty, cost: cost, sale: sale, st: '',
+    rows.push({ name: r.name, code: r.code, sup: r.sup, key: r.key, add: add, qty: qty, cost: cost, sale: sale, st: '',
       lineC: lineC, lineS: lineS, profit: r2(lineS - lineC) })
   });
   return { mode: 'day', rows: rows, totC: totC, totS: totS, profit: r2(totS - totC),
-    day: D.day, nInv: D.nInv, sups: D.sups, sup: sup || '', margin: svMargin() }
+    day: D.day, nInv: D.nInv, sups: D.sups, sup: sup || '', margin: svMargin(),
+    posted: svAdjPostedOf(D.day) }
 }
 function svBuyReport(o) {
   o = o || {};
   if ((o.mode || 'day') == 'day') return svDayReport(o.day || ymd(new Date()), o.sup);
   var B = svBuy(o), rows = [], totC = 0, totS = 0;
+  var sc = svAdjScopeOf({ mode: 'need', from: o.from, to: o.to, sup: o.sup });
   var pidx = svPurchIdx({ from: o.from, to: o.to, sup: o.sup });
   B.rows.forEach(function (r) {
     if (!(r.sug > 0.004)) return;
-    var cost = spn(r.cost), sale = svSalePrice(cost), qty = spn(r.sug);
+    var cost = spn(r.cost), supN = (pidx[r.key] || {}).supName || '';
+    var add = svAdjOf(r.key, sc, supN), sale = svSaleOf(cost, r.key, sc, supN), qty = spn(r.sug);
     var lineC = r2(qty * cost), lineS = r2(qty * sale);
     totC = r2(totC + lineC); totS = r2(totS + lineS);
     rows.push({
-      name: r.name, code: r.code, qty: qty, cost: cost, sale: sale, st: r.st,
+      name: r.name, code: r.code, key: r.key, add: add, qty: qty, cost: cost, sale: sale, st: r.st,
       sup: (pidx[r.key] || {}).supName || '',
       lineC: lineC, lineS: lineS, profit: r2(lineS - lineC)
     })
   });
-  return { mode: 'need', rows: rows, totC: totC, totS: totS, profit: r2(totS - totC), from: B.from, to: B.to, days: B.days, sup: o.sup || '', margin: svMargin() }
+  return { mode: 'need', rows: rows, totC: totC, totS: totS, profit: r2(totS - totC), from: B.from, to: B.to, days: B.days, sup: o.sup || '', margin: svMargin(),
+    posted: svAdjPostedOf(o.to || '') }
 }
 function svBuyReportHTML(R) {
   var m = R.margin, day = R.mode == 'day';
   var mTxt = m.mode == 'amt' ? ('مبلغ ثابت ' + f2(m.val) + ' ج على كل وحدة') : ('نسبة ' + f2(m.val) + '%');
   var ttl = day ? ('تقرير مشتريات يوم <span dir="ltr">' + esc(R.day || '') + '</span>') : 'تقرير مشتريات';
-  var addTxt = m.mode == 'amt' ? ('+' + f2(m.val)) : (f2(m.val) + '%');
+  var ownN = R.rows.filter(function (r) { return r.add && r.add.own }).length;
   var rows = R.rows.map(function (r) {
+    var a = r.add || svAdjOf(r.key);
     return '<tr><td>' + esc(r.name) + '</td><td dir="ltr">' + esc(r.code || '') + '</td>' +
       '<td>' + esc(r.sup || '') + '</td>' +
       '<td class="n">' + f2(r.qty) + '</td><td class="n">' + f2(r.cost) + '</td>' +
-      '<td class="n">' + addTxt + '</td>' +
+      '<td class="n">' + svAdjTxt(a) + (a.own ? ' *' : '') + '</td>' +
       '<td class="n">' + f2(r.sale) + '</td><td class="n">' + f2(r.lineC) + '</td><td class="n">' + f2(r.lineS) + '</td><td class="n">' + f2(r.profit) + '</td></tr>'
   }).join('');
   var head = day
@@ -11654,6 +11789,7 @@ function svBuyReportHTML(R) {
     head + '<div>هامش الربح: ' + esc(mTxt) + '</div>' +
     '<div>تاريخ الطباعة: <span dir="ltr">' + today + '</span></div>') +
     '<div class="stnote">' + esc(note) + '</div>' +
+    (ownN ? '<div class="stnote">* الإضافة الخاصة بالصنف (مش الهامش العام) — ' + ownN + ' صنف.</div>' : '') +
     '<table class="sttbl"><thead><tr><th>الصنف</th><th>الكود</th><th>المورد</th>' +
     '<th>الكمية</th><th>سعر الشراء</th><th>الإضافة</th><th>سعر البيع</th><th>إجمالي الشراء</th><th>إجمالي البيع</th><th>الربح المتوقع</th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="' + span + '" class="c">' + (day ? 'مفيش فواتير مرفوعة في اليوم ده' : 'مفيش أصناف محتاجة شراء في الفترة دي') + '</td></tr>') +
@@ -11681,10 +11817,11 @@ function svXlBuyReport() {
     : [['تقرير مشتريات'], ['الشركة', coName()], ['من', R.from || ''], ['إلى', R.to || ''],
        ['هامش الربح', R.margin.mode == 'amt' ? R.margin.val + ' ج/وحدة' : R.margin.val + '%'],
        ['تاريخ التصدير', xlDateTag()], []];
-  var addXl = R.margin.mode == 'amt' ? ('+' + R.margin.val + ' ج') : (R.margin.val + '%');
   var body = [['الصنف', 'الكود', 'المورد', 'الكمية', 'سعر الشراء', 'الإضافة', 'سعر البيع', 'إجمالي الشراء', 'إجمالي البيع', 'الربح المتوقع']];
   R.rows.forEach(function (r) {
-    body.push([r.name, r.code, r.sup, xlNum(r.qty), xlNum(r.cost), addXl, xlNum(r.sale), xlNum(r.lineC), xlNum(r.lineS), xlNum(r.profit)])
+    var a = r.add || svAdjOf(r.key);
+    var addXl = a.m == 'amt' ? ('+' + a.v + ' ج') : (a.v + '%');
+    body.push([r.name, r.code, r.sup, xlNum(r.qty), xlNum(r.cost), addXl + (a.own ? ' *' : ''), xlNum(r.sale), xlNum(r.lineC), xlNum(r.lineS), xlNum(r.profit)])
   });
   body.push([]);
   body.push(['إجمالي الشراء', xlNum(R.totC), 'إجمالي البيع', xlNum(R.totS), 'الربح المتوقع', xlNum(R.profit)]);
@@ -11952,11 +12089,15 @@ function svBuyShell(s) {
   var b = s.buy || {}; b.sub = b.sub || 'list';
   var t = function (k, l) { return '<button class="sm' + (b.sub == k ? ' pri' : '') + '" onclick="svBuySubSet(\'' + k + '\')">' + l + '</button>' };
   return '<div class="card" style="padding:8px 10px"><div class="row" style="gap:6px;align-items:center">' +
-    '<span class="mut" style="font-size:12px">المشتريات</span>' + t('list', 'المشتريات المقترحة') + t('rep', 'تقرير مشتريات') +
+    '<span class="mut" style="font-size:12px">المشتريات</span>' + t('list', 'المشتريات المقترحة') + t('rep', 'تقرير مشتريات') + t('adj', 'سجل تعديلات الأسعار') +
     '</div></div>' +
-    (b.sub == 'rep' ? svViewBuyRep(s) : svViewBuy(s))
+    (b.sub == 'rep' ? svViewBuyRep(s) : (b.sub == 'adj' ? svViewBuyLog(s) : svViewBuy(s)))
 }
-function svBuySubSet(k) { var s = svS(); s.buy = s.buy || {}; s.buy.sub = k; render() }
+function svBuySubSet(k) {
+  var s = svS(); s.buy = s.buy || {}; s.buy.sub = k;
+  if (k == 'adj') s.buy.adjDay = (s.buy.mode == 'day' ? (s.buy.day || ymd(new Date())) : ymd(new Date()));
+  render()
+}
 /* ===== تقرير مشتريات =====
    مشتريات يوم (من الفواتير المرفوعة، بيوم الرفع) أو الاحتياج للشراء،
    وفيه عمود المورد وعمود الإضافة (النسبة أو المبلغ اللي بيتضاف على سعر الشراء). */
@@ -11965,12 +12106,27 @@ function svViewBuyRep(s) {
   o.mode = o.mode || 'day'; o.day = o.day || ymd(new Date());
   var m = svMargin(), R = svBuyReport(o), day = R.mode == 'day';
   var shown = svCap(R.rows);
-  var addTxt = function (r) { return m.mode == 'amt' ? ('+' + f2(m.val)) : (f2(m.val) + '%') };
+  /* خانة الإضافة: مكتوبة بالهامش العام، وتقدر تغيّرها لأي صنف (نسبة أو مبلغ) */
+  var adjCell = function (r) {
+    var a = r.add || svAdjOf(r.key, svAdjScopeOf(svS().buy), r.sup), k = esc(r.key);
+    var at = ' data-k="' + k + '" data-sup="' + esc(r.sup || '') + '" data-c="' + esc(r.code || '') +
+      '" data-n="' + esc(r.name || '') + '" data-cost="' + esc(r.cost) + '"';
+    if (R.posted) return '<td class="n" style="white-space:nowrap;color:#4b5563">' + svAdjTxt(a) +
+      ' <span class="mut" style="font-size:11px">· مرحّل</span></td>';
+    return '<td class="n" style="white-space:nowrap;color:#b45309">' +
+      '<input class="spi n"' + at + ' style="width:64px;display:inline-block;padding:2px 4px" dir="ltr" type="number" step="0.01"' +
+      ' value="' + esc(a.v) + '" onchange="svAdjFrom(this,\'v\',this.value)" title="إضافة الصنف — نسبة أو مبلغ">' +
+      '<button class="sm"' + at + ' style="padding:1px 6px;min-width:0;margin-inline-start:3px' + (a.own ? ';border-color:#b45309' : '') + '"' +
+      ' onclick="svAdjFrom(this,\'m\',\'' + (a.m == 'amt' ? 'pct' : 'amt') + '\')" title="بدّل بين النسبة والمبلغ">' + (a.m == 'amt' ? 'ج' : '%') + '</button>' +
+      (a.own ? '<button class="sm"' + at + ' style="padding:1px 6px;min-width:0;margin-inline-start:3px"' +
+        ' onclick="svAdjFrom(this,\'reset\')" title="رجوع للهامش العام">↺</button>' : '') +
+      '</td>'
+  };
   var prow = shown.map(function (r) {
     return '<tr><td>' + esc(r.name) + '</td><td dir="ltr" class="c">' + esc(r.code || '') + '</td>' +
       '<td>' + esc(r.sup || '') + '</td>' +
       '<td class="n">' + f2(r.qty) + '</td><td class="n">' + f2(r.cost) + '</td>' +
-      '<td class="n" style="color:#b45309">' + addTxt(r) + '</td>' +
+      adjCell(r) +
       '<td class="n b">' + f2(r.sale) + '</td><td class="n">' + f2(r.lineC) + '</td>' +
       '<td class="n">' + f2(r.lineS) + '</td><td class="n" style="color:#1d7a46">' + f2(r.profit) + '</td></tr>'
   }).join('');
@@ -11984,7 +12140,7 @@ function svViewBuyRep(s) {
         '<input class="spi" type="date" style="width:150px" value="' + esc(R.day || '') + '" onchange="svBuySrcSet(\'day\',this.value)"></div>' +
         '<button class="sm" onclick="svBuySrcSet(\'day\',svToday())">النهاردة</button>'
       : svRangeBar(o, 'buy')) +
-    svSupFilter(o, 'buy') +
+    (day ? svSupFilter(o, 'buy') : '') +
     '<div class="row" style="gap:8px;align-items:flex-end">' +
     '<div><label class="mut" style="display:block;font-size:12px">نوع الهامش</label>' +
     '<select class="spi" onchange="svMarginSet(\'mode\',this.value)">' +
@@ -11992,19 +12148,144 @@ function svViewBuyRep(s) {
     '<option value="amt"' + (m.mode == 'amt' ? ' selected' : '') + '>مبلغ ثابت للوحدة</option></select></div>' +
     '<div><label class="mut" style="display:block;font-size:12px">' + (m.mode == 'amt' ? 'المبلغ (ج)' : 'النسبة %') + '</label>' +
     '<input class="spi n" style="width:100px" dir="ltr" type="number" step="0.01" value="' + esc(m.val) + '" onchange="svMarginSet(\'val\',this.value)"></div>' +
+    (svAdjCount() && !R.posted ? '<button class="sm" onclick="svAdjClear()" title="إضافة كل الأصناف ترجع للهامش العام">رجوع الكل للهامش العام (' + svAdjCount() + ')</button>' : '') +
+    (R.posted ? '<span class="mut" style="font-size:12px;align-self:center">يوم مرحّل — التعديل مقفول</span>' : '') +
     '<button class="sm pri" onclick="svPrintBuyReport()">طباعة A4</button>' +
     '<button class="sm" onclick="svXlBuyReport()">Excel</button>' +
     '<button class="sm" onclick="svPdfBuyReport()">PDF</button>' +
     '</div></div>' +
     '<div class="hint" style="margin-top:6px">' + (day
       ? 'بنود الفواتير اللي اترفعت في اليوم المختار (يوم الرفع)، بسعر الشراء الفعلي، وعمود «الإضافة» هو اللي بيتضاف على سعر الشراء. الفواتير القديمة قبل التحديث بترجع لتاريخ الفاتورة.'
-      : 'الأصناف المطلوب شراؤها بسعر الشراء، وعمود «الإضافة» هو اللي بيتضاف على سعر الشراء.') + '</div>' +
-    '<div class="row" style="margin-top:6px"><span class="mut">إجمالي الشراء <b>' + f2(R.totC) + '</b> · إجمالي البيع <b>' + f2(R.totS) + '</b> · الربح المتوقع <b style="color:#1d7a46">' + f2(R.profit) + '</b></span></div>' +
+      : 'الأصناف المطلوب شراؤها بسعر الشراء، وعمود «الإضافة» هو اللي بيتضاف على سعر الشراء.') +
+      ' خانة الإضافة ماشية على الهامش العام. تكتب لأي صنف نسبة أو مبلغ خاص بيه: زرار <b>%</b> / <b>ج</b> بيبدّل النوع، و<b>↺</b> بيرجّع الصنف للهامش العام. كل تعديل بيتسجل في <b>سجل تعديلات الأسعار</b> بتاريخ التقرير، والتقرير بيرجع يقرا منه بعد ما تفتحه تاني. اليوم اللي تترحّله من السجل بيتقفل ومفيش تعديل فيه. الطباعة والتصدير بيمشوا على نفس الأرقام، والمختلف على الهامش العام عليه علامة *.' + '</div>' +
+    '<div class="row" style="margin-top:6px"><span class="mut">إجمالي الشراء <b dir="ltr">' + f2(R.totC) + '</b> · إجمالي البيع <b dir="ltr">' + f2(R.totS) + '</b> · الربح المتوقع <b dir="ltr" style="color:#1d7a46">' + f2(R.profit) + '</b></span></div>' +
     svCapNote(shown.length, R.rows.length) +
     '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف</th><th class="c">الكود</th><th>المورد</th>' +
     '<th class="n">الكمية</th><th class="n">سعر الشراء</th><th class="n">الإضافة</th><th class="n">سعر البيع</th>' +
     '<th class="n">إجمالي الشراء</th><th class="n">إجمالي البيع</th><th class="n">الربح المتوقع</th></tr></thead><tbody>' +
     (prow || '<tr><td colspan="10" class="mut">' + (day ? 'مفيش فواتير مرفوعة في اليوم ده — التقرير هيطلع فاضي.' : 'مفيش أصناف محتاجة شراء في الفترة دي — التقرير هيطلع فاضي.') + '</td></tr>') +
+    '</tbody></table></div></div>'
+}
+/* ===== سجل تعديلات أسعار الشراء =====
+   بيتفلتر بالتاريخ اللي تحدده (وبالمورد لو حبيت)، وبيعرض الأسعار اللي اتعدلت في اليوم ده:
+   الإضافة قبل وبعد، وسعر البيع قبل وبعد، ومين عدّل وامتى. اليوم المرحّل مقفول. */
+function svLogSupPick(v) {
+  var st = svS(); st.buy = st.buy || {};
+  var t = upNorm(v);
+  if (!t || t == upNorm('كل الموردين')) st.buy.supLog = '';
+  else {
+    var hit = (A.sups || []).filter(function (x) { return x && x.name && upNorm(x.name) == t })[0];
+    st.buy.supLog = hit ? String(hit.name || '') : String(v || '')
+  }
+  render()
+}
+function svLogSupBox(o) {
+  var list = (A.sups || []).map(function (x) { return '<option value="' + esc(x.name || '') + '"></option>' }).join('');
+  return '<div style="flex:0 1 230px"><label class="mut" style="display:block;font-size:12px">المورد</label>' +
+    '<input class="spi" style="width:100%" list="svdl_log" value="' + esc(o.supLog || 'كل الموردين') + '"' +
+    ' placeholder="اكتب اسم المورد أو «كل الموردين»" onchange="svLogSupPick(this.value)"' +
+    ' onkeydown="if(event.key===\'Enter\'){event.preventDefault();svLogSupPick(this.value)}">' +
+    '<datalist id="svdl_log"><option value="كل الموردين"></option>' + list + '</datalist></div>'
+}
+function svAdjWhen(ts) {
+  try {
+    var d = new Date(ts || 0), p2 = function (n) { return (n < 10 ? '0' : '') + n };
+    return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes())
+  } catch (e) { return '—' }
+}
+function svBuyLogSet(k, v) { var st = svS(); st.buy = st.buy || {}; st.buy[k] = v; render() }
+function svBuyLogHTML(L) {
+  var ttl = 'سجل تعديلات أسعار الشراء — <span dir="ltr">' + esc(L.day || '') + '</span>';
+  var rows = L.rows.map(function (r) {
+    return '<tr><td>' + esc(r.name) + (r.under ? ' <span style="color:#b91c1c;font-weight:700">اندر كوست</span>' : '') + '</td><td dir="ltr">' + esc(r.code || '') + '</td>' +
+      '<td>' + esc(r.sup || '') + '</td>' +
+      '<td class="n">' + f2(r.cost) + '</td>' +
+      '<td class="n">' + svAdjTxt(r.add0) + '</td><td class="n">' + svAdjTxt(r.add1) + '</td>' +
+      '<td class="n">' + f2(r.sale0) + '</td><td class="n">' + f2(r.sale1) + '</td>' +
+      '<td class="n">' + f2(r.diff) + '</td>' +
+      '<td>' + esc(r.by || '') + '</td><td dir="ltr">' + esc(svAdjWhen(r.at)) + '</td></tr>'
+  }).join('');
+  var totDiff = r2(L.rows.reduce(function (a, r) { return a + r.diff }, 0));
+  var head = '<div>التاريخ: <span dir="ltr">' + esc(L.day || '') + '</span></div>' +
+    '<div>المورد: ' + esc(L.sup || 'كل الموردين') + '</div>' +
+    '<div>الحالة: ' + (L.posted ? 'مرحّل — مقفول' : 'مفتوح') + ' · عدد الأصناف: ' + L.n + '</div>' +
+    '<div>تاريخ الطباعة: <span dir="ltr">' + today + '</span></div>';
+  var note = 'كل تعديل إضافة على سعر الشراء بيتسجل هنا بتاريخ التقرير: الإضافة قبل وبعد، وسعر البيع قبل وبعد، ومين عدّل وامتى. اليوم المرحّل مقفول: مفيش تعديل ولا رجوع فيه.';
+  return '<div class="st">' + sheetHead(ttl, head) +
+    '<div class="stnote">' + esc(note) + '</div>' +
+    '<table class="sttbl"><thead><tr><th>الصنف</th><th>الكود</th><th>المورد</th><th>سعر الشراء</th>' +
+    '<th>الإضافة قبل</th><th>الإضافة بعد</th><th>سعر البيع قبل</th><th>سعر البيع بعد</th><th>الفرق</th>' +
+    '<th>عدّله</th><th>وقت التعديل</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="11" class="c">مفيش تعديلات في اليوم ده</td></tr>') +
+    '<tr class="tot"><td colspan="8" class="c">الإجمالي</td><td class="n">' + f2(totDiff) + '</td><td colspan="2"></td></tr>' +
+    '</tbody></table>' +
+    '<div class="stnote" style="font-weight:700">عدد الأصناف المعدلة ' + L.n +
+    (L.rows.filter(function (r) { return r.under }).length ? ' · أقل من سعر الشراء (اندر كوست) ' + L.rows.filter(function (r) { return r.under }).length : '') +
+    ' · إجمالي فرق سعر البيع ' + f2(totDiff) + '</div>' +
+    sigTable({ sig: {} }, 'المدير') + '</div>'
+}
+function svPrintBuyLog() {
+  var o = svS().buy || {};
+  doPrintSheet(svBuyLogHTML(svBuyLog(o.adjDay || ymd(new Date()), o.supLog || '')))
+}
+function svPdfBuyLog() {
+  var o = svS().buy || {}, L = svBuyLog(o.adjDay || ymd(new Date()), o.supLog || '');
+  pdfSheetHTML(svBuyLogHTML(L), 'سجل-تعديلات-الأسعار-' + (L.day || xlDateTag()) + '.pdf', 'سجل تعديلات أسعار الشراء')
+}
+function svXlBuyLog() {
+  var o = svS().buy || {}, L = svBuyLog(o.adjDay || ymd(new Date()), o.supLog || '');
+  var head = [['سجل تعديلات أسعار الشراء'], ['التاريخ', L.day || ''], ['الشركة', coName()],
+    ['المورد', L.sup || 'كل الموردين'], ['الحالة', L.posted ? 'مرحّل — مقفول' : 'مفتوح'],
+    ['عدد الأصناف', L.n], ['تاريخ التصدير', xlDateTag()], []];
+  var body = [['الصنف', 'الكود', 'المورد', 'سعر الشراء', 'الإضافة قبل', 'الإضافة بعد', 'سعر البيع قبل', 'سعر البيع بعد', 'الفرق', 'اندر كوست', 'عدّله', 'وقت التعديل']];
+  L.rows.forEach(function (r) {
+    body.push([r.name, r.code, r.sup, xlNum(r.cost), svAdjTxt(r.add0), svAdjTxt(r.add1),
+      xlNum(r.sale0), xlNum(r.sale1), xlNum(r.diff), (r.under ? 'اندر كوست' : ''), r.by || '', svAdjWhen(r.at)])
+  });
+  body.push([]);
+  body.push(['عدد الأصناف المعدلة', L.n, 'إجمالي فرق سعر البيع', xlNum(L.rows.reduce(function (a, r) { return a + r.diff }, 0))]);
+  xlBookDownload('سجل-تعديلات-الأسعار-' + (L.day || xlDateTag()) + '.xlsx',
+    [{ name: 'سجل تعديلات الأسعار', rows: head.concat(body), widths: [30, 12, 22, 12, 12, 12, 13, 13, 10, 14, 18, 16] }]);
+  try { aud('تصدير سجل تعديلات الأسعار', '', '', L.n + ' صنف') } catch (e) { }
+}
+function svViewBuyLog(s) {
+  var o = s.buy || {};
+  if (!o.adjDay) o.adjDay = (o.mode == 'day' ? (o.day || ymd(new Date())) : ymd(new Date()));
+  var L = svBuyLog(o.adjDay, o.supLog || '');
+  var rows = L.rows.map(function (r) {
+    return '<tr><td>' + esc(r.name) +
+      (r.under ? ' <span style="color:#b91c1c;font-weight:700;font-size:11px;border:1px solid #b91c1c;border-radius:6px;padding:0 5px">اندر كوست</span>' : '') +
+      '</td><td dir="ltr" class="c">' + esc(r.code || '') + '</td>' +
+      '<td>' + esc(r.sup || '') + '</td><td class="n">' + f2(r.cost) + '</td>' +
+      '<td class="n" style="color:#6b7280">' + svAdjTxt(r.add0) + '</td>' +
+      '<td class="n" style="color:#b45309">' + svAdjTxt(r.add1) + '</td>' +
+      '<td class="n">' + f2(r.sale0) + '</td><td class="n b">' + f2(r.sale1) + '</td>' +
+      '<td class="n" style="color:' + (r.diff >= 0 ? '#1d7a46' : '#b91c1c') + '">' + f2(r.diff) + '</td>' +
+      '<td>' + esc(r.by || '—') + '</td><td dir="ltr" class="c">' + esc(svAdjWhen(r.at)) + '</td></tr>'
+  }).join('');
+  var totDiff = r2(L.rows.reduce(function (a, r) { return a + r.diff }, 0));
+  return '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between">' +
+    '<div><label class="mut" style="display:block;font-size:12px">تاريخ السجل</label>' +
+    '<input class="spi" type="date" style="width:150px" value="' + esc(L.day || '') + '" onchange="svBuyLogSet(\'adjDay\',this.value)"></div>' +
+    '<button class="sm" onclick="svBuyLogSet(\'adjDay\',svToday())">النهاردة</button>' +
+    svLogSupBox(o) +
+    '<div class="row" style="gap:8px;align-items:flex-end">' +
+    (L.posted
+      ? '<span class="mut" style="font-size:12px;align-self:center">اليوم مرحّل — التعديل مقفول</span>'
+      : (L.n ? '<button class="sm" onclick="svAdjPost(\'' + esc(L.day) + '\')" title="يقفل تعديلات اليوم ده نهائي">ترحيل يوم ' + esc(L.day) + '</button>' : '')) +
+    '<button class="sm pri" onclick="svPrintBuyLog()">طباعة A4</button>' +
+    '<button class="sm" onclick="svXlBuyLog()">Excel</button>' +
+    '<button class="sm" onclick="svPdfBuyLog()">PDF</button>' +
+    '</div></div>' +
+    '<div class="hint" style="margin-top:6px">كل تعديل إضافة على سعر الشراء بيتسجل هنا بتاريخ التقرير: الإضافة قبل وبعد، وسعر البيع قبل وبعد، ومين عدّل وامتى. اليوم اللي بتترحّله بيتقفل ومفيش تعديل ولا رجوع فيه.</div>' +
+    '<div class="row" style="margin-top:6px"><span class="mut">عدد الأصناف المعدلة <b dir="ltr">' + L.n + '</b>' +
+    (L.rows.filter(function (r) { return r.under }).length ? ' · <b style="color:#b91c1c">اندر كوست <span dir="ltr">' + L.rows.filter(function (r) { return r.under }).length + '</span></b>' : '') +
+    ' · إجمالي فرق سعر البيع <b dir="ltr" style="color:' + (totDiff >= 0 ? '#1d7a46' : '#b91c1c') + '">' + f2(totDiff) + '</b>' +
+    (L.posted ? ' · <b>مرحّل</b>' : '') + '</span></div>' +
+    '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف</th><th class="c">الكود</th><th>المورد</th><th class="n">سعر الشراء</th>' +
+    '<th class="n">الإضافة قبل</th><th class="n">الإضافة بعد</th><th class="n">سعر البيع قبل</th><th class="n">سعر البيع بعد</th>' +
+    '<th class="n">الفرق</th><th>عدّله</th><th class="c">وقت التعديل</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="11" class="mut">مفيش تعديلات في اليوم ده — أي تعديل تعمله في تقرير المشتريات بيتسجل هنا.</td></tr>') +
     '</tbody></table></div></div>'
 }
 function svViewTurn(s) {
