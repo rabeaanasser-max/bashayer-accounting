@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="vfadb02c161";
+var BUILD="va4fac830a7";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -10999,34 +10999,63 @@ async function svLoadMonth(m) {
   A.salesLoaded[m] = 1;
   return A.sales[m]
 }
+function svBytes(x) { try { return new TextEncoder().encode(String(x)).length } catch (e) { return String(x).length * 2 } }
+function svSaveNote(st) { try { localStorage.setItem('bz_svsave', JSON.stringify(st)) } catch (e) { } }
+function svSaveLast() { try { var v = localStorage.getItem('bz_svsave'); return v ? JSON.parse(v) : null } catch (e) { return null } }
+function svSaveErrMsg(e) {
+  var c = String((e && (e.code || e.message)) || e || '');
+  if (/permission|insufficient/i.test(c)) return 'الصلاحية مش بتسمح بالحفظ على مستندات المبيعات (permission-denied) — الحساب اللي داخل مش المالك، أو مالوش صلاحية «تعديل» على المبيعات.';
+  if (/invalid-argument|too large|exceed|maximum/i.test(c)) return 'البيانات أكبر من حد المستند الواحد في قاعدة البيانات.';
+  if (/unavailable|network|offline|timeout|disconnect/i.test(c)) return 'الاتصال قطع أثناء الحفظ.';
+  if (/resource-exhausted|quota/i.test(c)) return 'الحد المسموح في قاعدة البيانات اتعدّى (quota).';
+  return c || 'سبب غير معروف'
+}
+/* الحفظ: جزء ورا جزء بمقاس بالبايت (مش بالحرف — العربي بياخد بايتين)، وبعدين قراءة تحقق من كل الأجزاء. */
 async function svSaveMonth(m) {
   A.sales = A.sales || {};
-  var list = A.sales[m] || [], parts = [], cur = [], size = 0;
+  var list = A.sales[m] || [], parts = [], cur = [], size = 0, LIM = 700000;
   list.forEach(function (x) {
-    var sz = JSON.stringify(x).length;
-    if (cur.length && size + sz > 380000) { parts.push(cur); cur = []; size = 0 }
+    var sz = svBytes(JSON.stringify(x));
+    if (cur.length && size + sz > LIM) { parts.push(cur); cur = []; size = 0 }
     cur.push(x); size += sz
   });
   if (cur.length) parts.push(cur);
   if (!parts.length) parts = [[]];
   var names = svMonthParts(m);
-  if (parts.length > names.length) throw new Error('البيانات أكبر من المسموح لمستندات الشهر — قسم الشهر على فترات أقصر');
-  /* كتابة جزء ورا جزء (مش كلهم مرة واحدة): لو التاب وقع في النص، الأجزاء اللي اتكتبت بتفضل،
-     والترحيل التاني بيكمّل بدل ما يضيع الشغل كله */
+  if (parts.length > names.length) throw new Error('البيانات أكبر من عدد المستندات المسموح للشهر — قسم الفترة على فترات أقصر');
   for (var i = 0; i < parts.length; i++) {
-    try { toast('بيتحفظ… جزء ' + (i + 1) + ' من ' + parts.length) } catch (e) { }
+    var st0 = (A.sv.saveState || {});
+    st0.phase = 'saving'; st0.i = i + 1; st0.of = parts.length; st0.at = Date.now();
+    A.sv.saveState = st0; svSaveNote(st0);
+    try { render() } catch (e) { }
     await W('acfg/sales_' + names[i], { list: parts[i], part: i + 1, of: parts.length, updatedAt: Date.now(), by: A.uid || '' })
   }
-  /* لو كان فيه أجزاء قديمة أكتر من العدد الجديد، بنفضّي اللي بعدها */
   if (parts.length < names.length) {
     await W('acfg/sales_' + names[parts.length], { list: [], part: parts.length + 1, of: parts.length, updatedAt: Date.now(), by: A.uid || '' })
   }
-  /* تحقق إن اللي اتكتب فعلاً موجود: نقرا الجزء الأول ونقارن عدد السجلات */
-  var g = await FS.getDoc(FS.doc(DB, 'acfg/sales_' + names[0]));
-  var got = ((g && g.exists() && (g.data() || {}).list) || []).length;
-  var want = (parts[0] || []).length;
-  if (got !== want) throw new Error('الحفظ ما اتأكدش (' + got + '/' + want + ') — جرّب «ترحيل» تاني');
-  return true
+  var wantLines = 0, wantTot = 0;
+  list.forEach(function (r) { var ls = r.lines || []; wantLines += ls.length; ls.forEach(function (L) { wantTot += spn(L.t) }) });
+  var readBack = async function () {
+    var gotRecs = 0, gotLines = 0, gotTot = 0;
+    for (var v = 0; v < parts.length; v++) {
+      var gv = await FS.getDoc(FS.doc(DB, 'acfg/sales_' + names[v]));
+      var lv = ((gv && gv.exists() && (gv.data() || {}).list) || []);
+      gotRecs += lv.length;
+      lv.forEach(function (r) { var ls = r.lines || []; gotLines += ls.length; ls.forEach(function (L) { gotTot += spn(L.t) }) })
+    }
+    return { recs: gotRecs, lines: gotLines, tot: r2(gotTot) }
+  };
+  var back = null;
+  try { back = await readBack() } catch (e) { return { docs: parts.length, recs: list.length, lines: wantLines, verify: 'unknown' } }
+  var bad = function (b) { return b.recs !== list.length || b.lines !== wantLines || Math.abs(b.tot - r2(wantTot)) > 0.5 };
+  if (bad(back)) {
+    await new Promise(function (r) { setTimeout(r, 400) });
+    try { back = await readBack() } catch (e) { return { docs: parts.length, recs: list.length, lines: wantLines, verify: 'unknown' } }
+  }
+  if (bad(back)) {
+    return { docs: parts.length, recs: list.length, lines: wantLines, verify: 'mismatch', got: back }
+  }
+  return { docs: parts.length, recs: list.length, lines: wantLines, verify: 'ok' }
 }
 async function svLoadAll() {
   var ms = {};
@@ -11268,7 +11297,7 @@ function svInvSig(v) {
 }
 function svPost() {
   var s = svS(); if (!s.prev || !s.prev.length) { toast('مفيش بنود للترحيل'); return }
-  var byM = {}, n = 0, skip = 0, upd = 0, dup = 0;
+  var byM = {}, dirty = {}, n = 0, skip = 0, upd = 0, dup = 0;
   s.prev.forEach(function (v) {
     var dt = v.date || (A.to || ymd(new Date()));
     var m = String(dt).slice(0, 7);
@@ -11299,6 +11328,7 @@ function svPost() {
       if (sameP) {
         sameP.lines = rec.lines; sameP.total = rec.total; sameP.date = rec.date;
         sameP.at = Date.now(); sameP.by = rec.by; sameP.byName = rec.byName; upd++;
+        dirty[m] = 1;
         return
       }
       (byM[m] = byM[m] || []).push(rec); n++; return
@@ -11315,18 +11345,36 @@ function svPost() {
       /* موجود: بنستبدله بنفس المكان في نفس الشهر */
       same.lines = rec.lines; same.total = rec.total; same.cust = rec.cust || same.cust || '';
       same.at = Date.now(); same.by = rec.by; same.byName = rec.byName; upd++;
+      dirty[m] = 1;
       return
     }
     (byM[m] = byM[m] || []).push(rec); n++
   });
   var ms = Object.keys(byM);
-  if (!ms.length && !upd) { toast(dup ? ('الملف مرفوع قبل كده — ' + dup + ' فاتورة مكررة') : 'مفيش بنود صالحة (لازم صنف وكمية)'); return }
+  Object.keys(dirty).forEach(function (m) { if (ms.indexOf(m) < 0) ms.push(m) });
+  if (!ms.length) { toast(dup ? ('الملف مرفوع قبل كده — ' + dup + ' فاتورة مكررة') : 'مفيش بنود صالحة (لازم صنف وكمية)'); return }
   var jobs = ms.map(function (m) {
     A.sales = A.sales || {}; A.salesLoaded = A.salesLoaded || {};
-    A.sales[m] = (A.sales[m] || []).concat(byM[m]); A.salesLoaded[m] = 1;
+    if (byM[m]) A.sales[m] = (A.sales[m] || []).concat(byM[m]);
+    A.salesLoaded[m] = 1;
     return svSaveMonth(m)
   });
-  Promise.all(jobs).then(function () {
+  A.sv.saveState = { phase: 'saving', i: 0, of: 0, at: Date.now() }; svSaveNote(A.sv.saveState);
+  Promise.all(jobs).then(function (res) {
+    var docs = 0, lines = 0, mismatch = null, unknown = 0;
+    (res || []).forEach(function (r) {
+      if (!r) return;
+      if (r.docs) { docs += r.docs; lines += r.lines }
+      if (r.verify == 'mismatch') mismatch = r;
+      else if (r.verify == 'unknown') unknown++;
+    });
+    if (mismatch) {
+      var g = mismatch.got || {};
+      A.sv.saveState = { phase: 'fail', at: Date.now(), err: 'التحقق بعد الحفظ فشل — اللي في قاعدة البيانات: ' + (g.recs || 0) + ' سجل / ' + (g.lines || 0) + ' بند، والمفروض: ' + mismatch.recs + ' سجل / ' + mismatch.lines + ' بند' };
+      svSaveNote(A.sv.saveState); toast('الحفظ ما اتأكدش — جرّب «ترحيل» تاني'); render(); return
+    }
+    A.sv.saveState = { phase: unknown ? 'warn' : 'ok', at: Date.now(), docs: docs, lines: lines, recs: n + upd };
+    svSaveNote(A.sv.saveState);
     try { aud('رفع مبيعات', '', '', n + ' جديد · ' + upd + ' محدّث · ' + dup + ' مكرر · ' + skip + ' متخطى') } catch (e) { }
     s.prev = null;
     var msg = 'اترحّل ' + n + ' فاتورة';
@@ -11335,8 +11383,11 @@ function svPost() {
     if (skip) msg += ' · اتخطى ' + skip + ' بدون بنود';
     toast(msg); render()
   }, function (e) {
-    /* فشل الحفظ: البنود تفضل في الشاشة عشان يضغط «ترحيل» تاني — مش بنمسح المعاينة */
-    toast('الحفظ ما كمّلش — البنود لسه في الشاشة، اضغط «ترحيل» تاني. ' + ((e && e.message) ? e.message : 'غالبًا النت قطع في النص'));
+    /* فشل الحفظ: البنود تفضل في الشاشة + رسالة صريحة بالسبب — مش بنمسح المعاينة */
+    var msg = svSaveErrMsg(e);
+    A.sv.saveState = { phase: 'fail', at: Date.now(), err: msg };
+    svSaveNote(A.sv.saveState);
+    toast('الحفظ ما نجحش: ' + msg);
     render()
   })
 }
@@ -12230,6 +12281,59 @@ function svOpts(which) {
   o.from = o.from || (A.from || ''); o.to = o.to || (A.to || '');
   return o
 }
+/* لوحة حالة الحفظ: نجاح أخضر، فشل أحمر بالسبب، و«بيتحفظ» بالساعة */
+function svSavePanel() {
+  var st = svS().saveState || svSaveLast();
+  if (!st || !st.phase) return '';
+  if (st.phase == 'saving') {
+    return '<div class="card"><div class="hd">بيتحفظ في قاعدة البيانات…</div><div class="hint">جزء <b dir="ltr">' + esc(st.i || '…') + '</b> من <b dir="ltr">' + esc(st.of || '…') + '</b> — سيب الصفحة مفتوحة. لو قفلتها الحفظ هيقف. <b>مش متحفظ لحد دلوقتي.</b></div></div>'
+  }
+  if (st.phase == 'warn') {
+    return '<div class="card"><div class="hd" style="color:#b45309">اتحفظ — بس ما قدرناش نتأكد بالقراءة</div>' +
+      '<div class="hint"><b dir="ltr">' + esc(st.recs || 0) + '</b> سجل · <b dir="ltr">' + esc(st.lines || 0) + '</b> بند · <b dir="ltr">' + esc(st.docs || 0) + '</b> مستند. ' +
+      'الكتابة اتبعتت من غير أخطاء، لكن قراءة التأكيد ما رجعتش البيانات. اضغط «اتأكد إن المبيعات محفوظة» تحت، أو اقفل الصفحة وافتحها تاني واقرا الرقم فوق.</div>' +
+      '<div class="hint"><span dir="ltr">' + esc(svAdjWhen(st.at)) + '</span></div></div>'
+  }
+  if (st.phase == 'ok') {
+    return '<div class="card"><div class="hd" style="color:#1d7a46">اتحفظ ✓</div><div class="hint">' +
+      '<b dir="ltr">' + esc(st.recs || 0) + '</b> سجل · <b dir="ltr">' + esc(st.lines || 0) + '</b> بند · <b dir="ltr">' + esc(st.docs || 0) + '</b> مستند · ' +
+      'اتأكدنا بالقراءة من قاعدة البيانات · <span dir="ltr">' + esc(svAdjWhen(st.at)) + '</span></div></div>'
+  }
+  return '<div class="card warnc"><div class="hd" style="color:#b91c1c">الحفظ ما نجحش</div>' +
+    '<div>' + esc(st.err || 'سبب غير معروف') + '</div>' +
+    '<div class="hint">البنود لسه في الشاشة — اضغط «ترحيل» تاني بعد ما تحل السبب. <span dir="ltr">' + esc(svAdjWhen(st.at)) + '</span></div></div>'
+}
+/* فحص الحفظ من قاعدة البيانات نفسها */
+function svVerifySaved() {
+  var m = svS().month || svMonth(), names = svMonthParts(m);
+  A.sv.verify = { busy: 1, m: m }; render();
+  (async function () {
+    var docs = 0, recs = 0, lines = 0, tot = 0, err = '';
+    try {
+      for (var i = 0; i < names.length; i++) {
+        var g = await FS.getDoc(FS.doc(DB, 'acfg/sales_' + names[i]));
+        var L = (g && g.exists() && (g.data() || {}).list) || [];
+        if (L.length) docs++;
+        L.forEach(function (r) { recs++; var ls = r.lines || []; lines += ls.length; ls.forEach(function (x) { tot += spn(x.t) }) })
+      }
+    } catch (e) { err = svSaveErrMsg(e) }
+    A.sv.verify = { m: m, docs: docs, recs: recs, lines: lines, tot: r2(tot), err: err, at: Date.now() };
+    render()
+  })()
+}
+/* تحذير قبل قفل الصفحة لو فيه حفظ شغال أو بنود لسه ما اترحلتش */
+function svSaveGuard() {
+  if (typeof window === 'undefined' || window.__svGuard) return;
+  window.__svGuard = 1;
+  window.addEventListener('beforeunload', function (e) {
+    var st = A.sv && A.sv.saveState;
+    var saving = st && st.phase == 'saving';
+    var pending = A.sv && A.sv.prev && A.sv.prev.length;
+    if (!saving && !pending) return;
+    var msg = saving ? 'فيه مبيعات بتتحفظ دلوقتي — لو قفلت الصفحة الحفظ هيقف.' : 'فيه مبيعات لسه ما اترحلتش.';
+    e.preventDefault(); e.returnValue = msg; return msg
+  })
+}
 function svViewUp(s) {
   var prev = s.prev || [];
   var PREV_MAX = 150, PREV_INV = 3;
@@ -12284,7 +12388,19 @@ function svViewUp(s) {
     })
   });
   var upTot = r2(upRaw);
-  return '<div class="card"><div class="hd">رفع فواتير المبيعات</div>' +
+  svSaveGuard();
+  var vf = s.verify || null;
+  var vfHTML = '';
+  if (vf) {
+    vfHTML = vf.busy
+      ? '<div class="card"><div class="hd">بيفحص المحفوظ…</div><div class="hint">بيقرا مستندات الشهر <span dir="ltr">' + esc(vf.m) + '</span> من قاعدة البيانات.</div></div>'
+      : '<div class="card' + (vf.err ? ' warnc' : '') + '"><div class="hd">اللي محفوظ فعلًا في قاعدة البيانات — <span dir="ltr">' + esc(vf.m) + '</span></div>' +
+        (vf.err ? ('<div>' + esc(vf.err) + '</div>')
+          : ('<div class="hint"><b dir="ltr">' + vf.docs + '</b> مستند · <b dir="ltr">' + vf.recs + '</b> سجل · <b dir="ltr">' + vf.lines + '</b> بند · إجمالي <b dir="ltr">' + f2(vf.tot) + '</b></div>' +
+            (vf.recs ? '' : '<div class="hint">مفيش أي مبيعات محفوظة للشهر ده — الترحيل ما نجحش.</div>'))) +
+        '<div class="hint"><span dir="ltr">' + esc(svAdjWhen(vf.at)) + '</span></div></div>'
+  }
+  return svSavePanel() + vfHTML + '<div class="card"><div class="hd">رفع فواتير المبيعات</div>' +
     '<div class="row" style="margin:0 0 4px;flex-wrap:wrap;gap:14px">' +
     '<span class="mut">إجمالي قيمة المبيعات المرفوعة <b dir="ltr" style="font-size:16px;color:#0f766e">' + f2(upTot) + '</b></span>' +
     '<span class="mut" style="font-size:12px">سجلات <b dir="ltr">' + upRec + '</b> · بنود <b dir="ltr">' + upLines + '</b>' +
@@ -12306,6 +12422,7 @@ function svViewUp(s) {
     '<input class="spi" type="date" style="width:135px" value="' + esc(s.upTo || ymd(new Date())) + '" onchange="svUpRange(\'upTo\',this.value)">' +
     (s.busy ? '<span class="mut">بيقرا…</span>' : '') +
     (prev.length ? '<button class="sm pri" onclick="svPost()">ترحيل ' + prev.length + ' سجل</button>' : '') +
+    '<button class="sm" onclick="svVerifySaved()" title="يقرا المستندات من قاعدة البيانات ويقول اللي محفوظ">اتأكد إن المبيعات محفوظة</button>' +
     '</div>' +
     '<div class="hint" style="margin-top:6px">الملف لازم يكون فيه صف عناوين فيه اسم الصنف، ومعاه كمية أو سعر أو إجمالي. بيفهم تقرير الفترة اللي فيه: المورد · اجمالي الصافي · صافي كميات · كميات مرتده · كميات مباعه · وحدة السعر · آخر سعر بيع · اسم الصنف · كود الصنف (بأرقام فيها فاصلة آلاف وسالب بين قوسين)، وكمان صيغة الفواتير القديمة (الصنف · الكود · الكمية · سعر البيع · التاريخ · رقم الفاتورة).' +
       (s.info ? (' <b>اتقرأ: ' + s.info.rows + ' بند · ' + s.info.sups + ' مورد · اتخطى ' + s.info.skipped + (s.info.bad ? (' · أرقام مش مفهومة ' + s.info.bad) : '') + (s.info.masked ? (' · أكواد مقنّعة ' + s.info.masked) : '') + '</b>') : '') + '</div>' +
