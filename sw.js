@@ -5,7 +5,7 @@
      فيظهر زرار صغير «في نسخة جديدة» — يفتحها في ثانية.
    - ملفات البرنامج الباقية: من الجهاز على طول وبتتحدث في الخلفية
    - لو أول مرة (مفيش نسخة محفوظة): بنجيب من النت */
-const V = 'v25a3b94e56';
+const V = 'vfb779850e8';
 /* كاش مستقل لملفات فايربيز والخطوط: نسخها ثابتة ومش بتتغير، وبنحتفظ بيها حتى بعد تحديث البرنامج */
 const EXT = 'bashayer-ext-v1';
 /* قارئ النصوص (OCR): ملفات ثابتة، بنحتفظ بيها على الجهاز عشان ما تنزّلش كل مرة */
@@ -98,18 +98,23 @@ self.addEventListener('fetch', function (e) {
   }
   if (u.origin !== self.location.origin) return;   /* أي حاجة تانية برّه السيرفر */
 
-  /* صفحات البرنامج: الشبكة الأول (بمهلة) والكاش احتياطي */
+  /* صفحات البرنامج: الشبكة الأول دايمًا — الكاش بس لما النت يقع فعلاً.
+     (23/12: كان فيه مهلة 1.5 ثانية وبعدها بيرجع للنسخة المحفوظة، فلو النت بطيء كان بيفضل
+     يعرض نسخة قديمة للأبد. اتشالت — مفيش رجوع للكاش إلا لو الطلب نفسه فشل.) */
   if (r.mode === 'navigate') {
     e.respondWith((async function () {
       const cached = await caches.match('./index.html', { ignoreSearch: true });
-      /* الشبكة الأول (بمهلة قصيرة) عشان النسخة الجديدة تظهر من غير ما يدوس حاجة، والكاش لو النت واقف أو بطيء */
       if (cached) {
         try {
-          const net = await Promise.race([
-            fetch(new Request('./index.html', { cache: 'no-cache', credentials: 'same-origin' })),
-            new Promise(function (_, rej) { setTimeout(function () { rej(new Error('slow')) }, 1500) })
-          ]);
-          if (net && net.ok) { save('./index.html', net.clone()); return net; }
+          const net = await fetch(new Request('./index.html', { cache: 'no-cache', credentials: 'same-origin' }));
+          if (net && net.ok) {
+            try {
+              const nw = await net.clone().text();
+              const old = await cached.clone().text();
+              if (sig(nw) !== sig(old)) { await save('./index.html', net.clone()); notify({ type: 'stale' }) }
+            } catch (_) { }
+            return net
+          }
         } catch (_) { }
         return cached;
       }
