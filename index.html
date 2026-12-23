@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="vde234af0d4";
+var BUILD="vfadb02c161";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -10870,6 +10870,114 @@ function svKey(n, c) {
 var SV_SREP_ON = false;
 function svSrepOn() { return SV_SREP_ON === true }
 function svKeyLabel(k) { return String(k || '').replace(/^c:/, 'كود ').replace(/^n:/, '') }
+
+/* ===== مطابقة أصناف المبيعات بأصناف فواتير الشراء =====
+   الترتيب: كود مطابق ← باركود (كود طويل) ← كود مقنّع (*) ← كود قصير جوه باركود ← اسم مطابق ← تشابه أسماء.
+   النتيجة: { key, how } — how: code | barcode | masked | short | name | fuzzy | none */
+var SV_MATCH = { f: '', v: null }, SV_MCACHE = { f: '', v: {} };
+function svToks(x) {
+  return upNorm(String(x || '')).replace(/[^a-z0-9\u0600-\u06FF]+/g, ' ').split(' ')
+    .filter(function (t) { return t && t.length > 1 })
+}
+function svMatchIdx() {
+  var f = svDataStamp();
+  if (SV_MATCH.f === f && SV_MATCH.v) return SV_MATCH.v;
+  var idx = svAllIdx(), M = { byDig: {}, byName: {}, byTok: {}, items: idx };
+  Object.keys(idx).forEach(function (k) {
+    var e = idx[k], d = String(e.code || '').replace(/\D/g, '');
+    if (d && !M.byDig[d]) M.byDig[d] = k;
+    var nm = svNmKey(e.name);
+    if (nm) (M.byName[nm] = M.byName[nm] || []).push(k);
+    svToks(e.name).forEach(function (t) { (M.byTok[t] = M.byTok[t] || []).push(k) })
+  });
+  SV_MATCH = { f: f, v: M }; SV_MCACHE = { f: f, v: {} };
+  return M
+}
+function svMatchLine(L, M) {
+  M = M || svMatchIdx();
+  if (SV_MCACHE.f !== SV_MATCH.f) SV_MCACHE = { f: SV_MATCH.f, v: {} };
+  var d = String(L.c || '').replace(/\D/g, ''), nm = svNmKey(L.n);
+  var ck = nm + '|' + d + '|' + (L.mask ? 1 : 0);
+  if (SV_MCACHE.v[ck]) return SV_MCACHE.v[ck];
+  SV_MCACHE.v[ck] = svMatchCalc(L, M, d, nm);
+  return SV_MCACHE.v[ck]
+}
+/* كلمات مالهاش قيمة في المطابقة (أوصاف عامة) */
+var SV_STOP = { 'شركه': 1, 'مصنع': 1, 'للتجاره': 1, 'جمله': 1, 'علبه': 1, 'كرتونه': 1, 'شوال': 1, 'كيس': 1, 'بتاع': 1 };
+function svToksKey(x) { return svToks(x).filter(function (t) { return !SV_STOP[t] }) }
+function svLevenshtein(a, b) {
+  a = String(a || ''); b = String(b || '');
+  if (a === b) return 0;
+  if (!a.length || !b.length) return Math.max(a.length, b.length);
+  var prev = [], cur = [], i, j;
+  for (j = 0; j <= b.length; j++) prev[j] = j;
+  for (i = 1; i <= a.length; i++) {
+    cur[0] = i;
+    for (j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1))
+    }
+    prev = cur.slice(0)
+  }
+  return prev[b.length]
+}
+/* كلمات قريبة (فرق حرف واحد) — محسوبة مرة واحدة لكل كلمة وبتتخزن */
+var SV_NEAR = { f: '', v: {} };
+function svNearToks(M, t) {
+  if (SV_NEAR.f !== SV_MATCH.f) SV_NEAR = { f: SV_MATCH.f, v: {} };
+  if (SV_NEAR.v[t]) return SV_NEAR.v[t];
+  var out = [];
+  if (String(t).length >= 4) {
+    var keys = Object.keys(M.byTok);
+    for (var i = 0; i < keys.length; i++) {
+      var bt = keys[i];
+      if (bt === t || Math.abs(bt.length - t.length) > 2) continue;
+      if (svLevenshtein(t, bt) <= 1) out.push(bt)
+    }
+  }
+  SV_NEAR.v[t] = out;
+  return out
+}
+/* ترتيب المرشحين بالتشابه — بيستخدم في اقتراحات «تأكيد الصنف» */
+function svSuggest(L, M, n) {
+  M = M || svMatchIdx();
+  var toks = svToksKey(L.n), cand = {}, out = [];
+  toks.forEach(function (t) {
+    (M.byTok[t] || []).forEach(function (k) { cand[k] = (cand[k] || 0) + 1 });
+    svNearToks(M, t).forEach(function (bt) { (M.byTok[bt] || []).forEach(function (k) { cand[k] = (cand[k] || 0) + 0.8 }) })
+  });
+  Object.keys(cand).forEach(function (k) { out.push({ k: k, sc: cand[k] / Math.max(toks.length, 1) }) });
+  out.sort(function (a, b) { return b.sc - a.sc });
+  return out.slice(0, n || 8).map(function (x) { return x.k })
+}
+function svMatchCalc(L, M, d, nm) {
+  if (d && M.byDig[d]) return { key: M.byDig[d], how: (d.length >= 8 ? 'barcode' : 'code') };
+  if (d && (L.mask || d.length <= 6)) {
+    var hit = '', keys = Object.keys(M.byDig);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (k.length > d.length && (k.slice(-d.length) === d || k.slice(0, d.length) === d)) { hit = M.byDig[k]; break }
+    }
+    if (hit) return { key: hit, how: (L.mask ? 'masked' : 'short') };
+  }
+  if (nm && M.byName[nm]) {
+    if (M.byName[nm].length == 1) return { key: M.byName[nm][0], how: 'name' };
+    return { key: '', how: 'none', why: 'أكتر من صنف بنفس الاسم في الفواتير — محتاج تأكيد' };
+  }
+  var toks = svToksKey(L.n), cand = {};
+  toks.forEach(function (t) { (M.byTok[t] || []).forEach(function (k) { cand[k] = (cand[k] || 0) + 1 }) });
+  var best = '', bs = 0, second = 0;
+  Object.keys(cand).forEach(function (k) {
+    if (cand[k] < 2) return;
+    var sc = cand[k] / Math.max(toks.length, 1);
+    if (sc > bs) { second = bs; bs = sc; best = k }
+    else if (sc > second) second = sc
+  });
+  if (best && bs >= 0.55 && (bs - second) >= 0.15) return { key: best, how: 'fuzzy' };
+  return { key: '', how: 'none', why: (toks.length < 2 ? 'اسم الصنف قصير جداً للمطابقة' : 'مفيش صنف قريب في فواتير الشراء') }
+}
+function svHowLabel(h) {
+  return { code: 'كود مطابق', barcode: 'باركود', masked: 'باركود مقنّع', short: 'كود قصير', name: 'اسم مطابق', fuzzy: 'تشابه أسماء', none: 'مش متطابق' }[h] || h
+}
 /* ---------- تحميل وحفظ المبيعات ---------- */
 function svLoaded(m) { return !!(A.salesLoaded && A.salesLoaded[m]) }
 /* تقرير مبيعات فترة واحدة ممكن يوصل 13 ألف بند — أكبر من حد المستند الواحد،
@@ -11291,20 +11399,27 @@ function svSalesLines(o) { o = o || {}; return svMemo('s|' + (o.from || '') + '|
 /* ---------- تقرير أندر كوست ---------- */
 function svUnderCost(o) {
   o = o || {};
-  var idx = svPurchIdx(o), nm = svNameIdx(idx);
-  var rows = [], unsure = [], tot = 0, qtot = 0;
+  var idx = svPurchIdx(o), M = svMatchIdx();
+  var rows = [], unsure = [], tot = 0, qtot = 0, how = { code: 0, barcode: 0, masked: 0, short: 0, name: 0, fuzzy: 0, none: 0 };
+  var noMatch = {}, nLines = 0;
   svSalesLines(o).forEach(function (L) {
     if (o.item && L.key != o.item) return;
-    var key = L.key, e = idx[key], conf = 1;
-    var cands = nm[svNmKey(L.n)] || [];
-    /* سطر من غير كود وليه أكتر من صنف بنفس الاسم = غير مؤكد */
-    if (!String(L.c || '').trim() && cands.length > 1) { conf = 0 }
+    nLines++;
+    var key = L.key, e = idx[key] || null, h = e ? 'code' : '';
     if (!e) {
-      if (cands.length == 1) { key = cands[0]; e = idx[key] }
-      else if (cands.length > 1) { conf = 0 }
+      var m = svMatchLine(L, M);
+      if (m.key && idx[m.key]) { key = m.key; e = idx[key]; h = m.how }
+      else {
+        how.none++;
+        var why = (m && m.why) || 'مفيش صنف مطابق في فواتير الشراء';
+        unsure.push({ n: L.n, c: L.c, q: L.q, p: L.p, why: why, key: key });
+        var nk = String(L.n || '') + '|' + why;
+        if (!noMatch[nk]) noMatch[nk] = { n: L.n, c: L.c, why: why, q: 0, lines: 0 };
+        noMatch[nk].q = r2(noMatch[nk].q + L.q); noMatch[nk].lines++;
+        return
+      }
     }
-    if (!e) { unsure.push({ n: L.n, c: L.c, q: L.q, p: L.p, why: 'مفيش صنف مطابق في فواتير الشراء', key: key }); return }
-    if (!conf) { unsure.push({ n: L.n, c: L.c, q: L.q, p: L.p, why: 'أكتر من صنف بنفس الاسم — محتاج تأكيد', key: key }); return }
+    how[h] = (how[h] || 0) + 1;
     var cost = e.lastPrice > 0 ? e.lastPrice : (e.qty > 0 ? r2(e.val / e.qty) : 0);
     if (!(cost > 0)) { unsure.push({ n: L.n, c: L.c, q: L.q, p: L.p, why: 'سعر الشراء مش معروف', key: key }); return }
     var diff = r2(cost - L.p);
@@ -11315,7 +11430,8 @@ function svUnderCost(o) {
     }
   });
   rows.sort(function (a, b) { return b.loss - a.loss });
-  return { rows: rows, unsure: unsure, loss: tot, qty: qtot }
+  var top = Object.keys(noMatch).map(function (k) { return noMatch[k] }).sort(function (a, b) { return b.q - a.q }).slice(0, 12);
+  return { rows: rows, unsure: unsure, loss: tot, qty: qtot, how: how, lines: nLines, top: top }
 }
 /* ---------- جرد الأصناف ---------- */
 /* ---------- جرد أول المدة ونهاية المدة ---------- */
@@ -11346,14 +11462,11 @@ function _svStock(o) {
   if (openC) Object.keys(openC.items || {}).forEach(function (k) {
     if (!stock[k]) stock[k] = { key: k, name: (idx[k] || {}).name || svKeyLabel(k), code: (idx[k] || {}).code || '', bought: 0, cost: (idx[k] || {}).lastPrice || 0, sold: 0, soldVal: 0, open: 0, purchCount: (idx[k] || {}).lines || 0 }
   });
-  var nmIdx = svNameIdx(idx);
+  var SM = svMatchIdx();
   svSalesLines({ from: from, to: to }).forEach(function (L) {
     if (o.item && L.key != o.item) return;
     var e = stock[L.key];
-    if (!e) {
-      var nm = nmIdx[svNmKey(L.n)] || [];
-      if (nm.length == 1) e = stock[nm[0]];
-    }
+    if (!e) { var m = svMatchLine(L, SM); if (m.key) e = stock[m.key] }
     if (!e) return;
     e.sold += L.q; e.soldVal += L.q * L.p
   });
@@ -12207,25 +12320,50 @@ function svViewUp(s) {
 }
 function svViewUc(s) {
   var o = svOpts('uc'), R = svUnderCost(o);
-  var shownUc = svCapList(R.rows), shownUn = svCapList(R.unsure);
+  var shownUc = svCapList(R.rows);
+  /* غير المؤكد: أول 100 صف بس (القايمة جوه كل صف بتضخّم الصفحة) — زرار «عرض الكل» بيفتح الباقي */
+  var shownUn = (A.sv && A.sv.showAll) ? R.unsure : R.unsure.slice(0, 100);
   var rows = shownUc.map(function (r) {
     return '<tr><td class="c" dir="ltr">' + esc(r.date) + '</td><td>' + esc(r.n) + '</td><td dir="ltr" class="c">' + esc(r.c || '') + '</td>' +
       '<td class="n">' + f2(r.q) + '</td><td class="n">' + f2(r.p) + '</td><td class="n">' + f2(r.cost) + '</td>' +
       '<td class="n">' + f2(r.diff) + '</td><td class="n b" style="color:#b91c1c">' + f2(r.loss) + '</td></tr>'
   }).join('');
   var idxAll = svAllIdx(), allOpts = Object.keys(idxAll).map(function (k) { return idxAll[k] }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar') }).slice(0, 500);
+  var MM = svMatchIdx();
   var un = shownUn.map(function (u) {
+    /* اقتراحات الشبه الأول في القايمة عشان التأكيد يبقى سريع */
+    var sug = [], sugSet = {};
+    try { sug = svSuggest({ n: u.n, c: u.c }, MM, 6) } catch (e) { sug = [] }
+    var sugOpts = sug.map(function (k) {
+      var e = (MM.items || {})[k] || {}; sugSet[k] = 1;
+      return '<option value="' + esc(k) + '">' + esc(e.name || svKeyLabel(k)) + (e.code ? ' · ' + esc(e.code) : '') + '</option>'
+    }).join('');
+    var restOpts = allOpts.filter(function (e) { return !sugSet[e.key] }).slice(0, 24).map(function (e) { return '<option value="' + esc(e.key) + '">' + esc(e.name || svKeyLabel(e.key)) + (e.code ? ' · ' + esc(e.code) : '') + '</option>' }).join('');
     return '<tr><td>' + esc(u.n) + '</td><td dir="ltr" class="c">' + esc(u.c || '') + '</td><td class="n">' + f2(u.q) + '</td><td class="n">' + f2(u.p) + '</td>' +
       '<td class="mut" style="font-size:11px">' + esc(u.why) + '</td>' +
       '<td><select class="spi" style="width:200px" onchange="svMapSet(\'' + esc(u.key || '') + '\',this.value)"><option value="">اختار الصنف الصح</option>' +
-      allOpts.map(function (e) { return '<option value="' + esc(e.key) + '">' + esc(e.name || svKeyLabel(e.key)) + (e.code ? ' · ' + esc(e.code) : '') + '</option>' }).join('') + '</select></td></tr>'
+      (sugOpts ? '<optgroup label="الأقرب للاسم">' + sugOpts + '</optgroup>' : '') +
+      '<optgroup label="كل الأصناف">' + restOpts + '</optgroup></select></td></tr>'
   }).join('');
   var purN = 0;
   try { purN = Object.keys(svAllIdx()).length } catch (e) { purN = 0 }
-  var why = (purN && R.unsure.length)
-    ? '<div class="card warnc"><div><b>' + R.unsure.length + ' بند مش متطابق مع فواتير الشراء.</b> ' +
-      'فواتير الشراء المحمّلة فيها ' + purN + ' صنف، بس الأكواد/الأسماء اللي جاية من ملف المبيعات مش مطابقة. ' +
-      'الأكواد المقنّعة (زي <span dir="ltr">*****42104896</span>) بتتطابق بالاسم؛ لو الاسم مختلف شوية، اختار الصنف الصح من عمود «تأكيد الصنف» مرة واحدة ويفضل محفوظ.</div></div>'
+  var H = R.how || {}, matched = 0;
+  Object.keys(H).forEach(function (k) { if (k != 'none') matched += H[k] });
+  var chips = [['code', 'كود مطابق'], ['barcode', 'باركود'], ['masked', 'باركود مقنّع'], ['short', 'كود قصير'], ['name', 'اسم مطابق'], ['fuzzy', 'تشابه أسماء'], ['none', 'مش متطابق']]
+    .filter(function (x) { return H[x[0]] > 0 })
+    .map(function (x) { return '<span class="tag ' + (x[0] == 'none' ? 't-bad' : 't-ok') + '">' + x[1] + ': ' + H[x[0]] + '</span>' }).join(' ');
+  var topUn = (R.top || []).slice(0, 6).map(function (u) {
+    return '<tr><td>' + esc(u.n || '') + '</td><td dir="ltr" class="c">' + esc(u.c || '') + '</td><td class="n">' + f2(u.q) + '</td><td class="mut" style="font-size:11px;min-width:200px">' + esc(u.why || '') + '</td></tr>'
+  }).join('');
+  var why = (purN && R.lines)
+    ? '<div class="card"><div class="hd">المطابقة مع فواتير الشراء</div>' +
+      '<div class="hint">فواتير الشراء المحمّلة: <b>' + purN + '</b> صنف · بنود المبيعات في الفترة: <b>' + R.lines + '</b> · ' +
+      'اتطابق <b>' + matched + '</b> · مش متطابق <b>' + (H.none || 0) + '</b></div>' +
+      '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' + chips + '</div>' +
+      (topUn ? ('<div class="sub2">أكبر البنود اللي مش متطابقة</div>' +
+        '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف في المبيعات</th><th class="c">الكود</th><th class="n">الكمية</th><th>السبب</th></tr></thead><tbody>' + topUn + '</tbody></table></div>' +
+        '<div class="hint">لو الصنف موجود في الفواتير باسم مختلف، اختاره من عمود «تأكيد الصنف» تحت مرة واحدة — الربط بيفضل محفوظ.</div>') : '') +
+      '</div>'
     : '';
   return svNoPurBanner() + why + svFilters(o, true) +
     '<div class="card"><div class="row" style="justify-content:flex-end;gap:6px">' +
