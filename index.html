@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v89061e4791";
+var BUILD="v2a5714b3e0";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -11064,19 +11064,83 @@ async function svSaveMonth(m) {
 /* المبيعات لازم تكون محمّلة قبل أي تقرير بيقراها. من غير كده التقارير بتقرا ذاكرة فاضية
    وتطلع المشتريات بس — ودي مشكلة حقيقية على جهاز رابي (23/12). */
 var SV_ENSURE = 0;
-function svEnsureLoaded() {
-  if (SV_ENSURE || !usersDbReady()) return;
+function svEnsureLoaded(force) {
+  if (SV_ENSURE === 1) return;
+  if (!usersDbReady()) { setTimeout(function () { svEnsureLoaded(force) }, 1200); return }
+  if (SV_ENSURE === 2 && !force) return;
   SV_ENSURE = 1;
   try {
-    svLoadAll().then(function () { SV_ENSURE = 2; try { render() } catch (e) { } },
+    svLoadAll(force).then(function () { SV_ENSURE = 2; try { render() } catch (e) { } },
       function () { SV_ENSURE = 0 })
   } catch (e) { SV_ENSURE = 0 }
 }
-async function svLoadAll() {
+/* زرار إنقاذ: يفضّي الذاكرة ويقرا المبيعات من قاعدة البيانات تاني */
+function svReloadSales() {
+  A.salesLoaded = {}; SV_ENSURE = 0;
+  toast('بيحمّل المبيعات من قاعدة البيانات…');
+  svEnsureLoaded(1)
+}
+/* فترة المبيعات المرفوعة فعلاً (من السجلات نفسها) — للتحذير ولمفتاح «استخدم فترة المبيعات» */
+function svSalesSpan() {
+  var f = '', t = '', n = 0;
+  Object.keys(A.sales || {}).forEach(function (m) {
+    (A.sales[m] || []).forEach(function (r) {
+      n++;
+      var a = String((r.period && r.period.from) || r.date || '');
+      var b = String((r.period && r.period.to) || r.date || '');
+      if (a && (!f || a < f)) f = a;
+      if (b && (!t || b > t)) t = b
+    })
+  });
+  return { from: f, to: t, n: n }
+}
+function svUseSalesPeriod(which) {
+  var sp = svSalesSpan(); if (!sp.from) return;
+  var s = svS();
+  if (which == 'inv') { s.inv = s.inv || {}; s.inv.from = sp.from; s.inv.to = sp.to; s.inv.period = sp.from.slice(0, 7) }
+  else { s.uc = s.uc || {}; s.uc.from = sp.from; s.uc.to = sp.to }
+  toast('الفترة بقت ' + sp.from + ' → ' + sp.to); render()
+}
+/* لما الفترة المختارة مالهاش مبيعات والمخزون فيه مبيعات: بنقولها صريحة بدل أصفار ساكتة */
+function svNoSalesBanner(o, which) {
+  o = o || {};
+  var sp = svSalesSpan();
+  if (!sp.n) return '';
+  var lines = 0;
+  try { lines = svSalesLines({ from: o.from || '', to: o.to || '' }).length } catch (e) { }
+  if (lines) return '';
+  return '<div class="card warnc"><div><b>الفترة المختارة مالهاش مبيعات.</b> ' +
+    'المبيعات المرفوعة فترتها <span dir="ltr">' + esc(sp.from) + ' → ' + esc(sp.to) + '</span> (' + sp.n + ' سجل). ' +
+    'الفترة اللي فوق من <span dir="ltr">' + esc(o.from || '—') + '</span> إلى <span dir="ltr">' + esc(o.to || '—') + '</span>.</div>' +
+    '<div class="row" style="gap:8px;margin-top:6px"><button class="sm pri" onclick="svUseSalesPeriod(\'' + (which == 'inv' ? 'inv' : 'uc') + '\')">استخدم فترة المبيعات</button></div></div>'
+}
+/* سطر بيقول المبيعات المحمّلة كام بند — عشان أي حد يشوف على طول إذا التحميل حصل ولا لأ */
+function svSalesLoadedTag(o) {
+  o = o || {};
+  var ms = Object.keys(A.sales || {}), recs = 0;
+  ms.forEach(function (m) { recs += (A.sales[m] || []).length });
+  var lines = 0;
+  try { lines = svSalesLines({ from: o.from || '', to: o.to || '' }).length } catch (e) { }
+  return '<div class="card" style="padding:8px 10px"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">' +
+    '<span class="tag ' + (lines ? 't-ok' : 't-warn') + '">المبيعات المحمّلة: <b dir="ltr">' + lines + '</b> بند · <b dir="ltr">' + recs + '</b> سجل</span>' +
+    '<span class="mut" style="font-size:11px">' + (ms.length ? ('شهور: ' + ms.join(' · ')) : 'مفيش شهور مبيعات محمّلة') + '</span>' +
+    (lines ? '' : '<button class="sm pri" onclick="svReloadSales()">حمّل المبيعات تاني</button>') +
+    '</div></div>'
+}
+async function svLoadAll(force) {
   var ms = {};
   Object.keys(A.all || {}).forEach(function (k) { var d = A.all[k]; if (d && d.month) ms[d.month] = 1 });
   Object.keys(A.sales || {}).forEach(function (m) { ms[m] = 1 });
   ms[svMonth()] = 1;
+  /* كمان شهور الفلاتر المفتوحة — لو الفترة المختارة في شهر تاني */
+  try {
+    var st = svS(), cand = [st.uc, st.inv, st.turn, st.buy];
+    cand.forEach(function (x) {
+      if (!x) return;
+      [x.from, x.to].forEach(function (d) { if (d && String(d).length >= 7) ms[String(d).slice(0, 7)] = 1 })
+    })
+  } catch (e) { }
+  if (force) A.salesLoaded = {};
   var keys = Object.keys(ms);
   for (var i = 0; i < keys.length; i++) { try { await svLoadMonth(keys[i]) } catch (e) { } }
 }
@@ -12699,6 +12763,8 @@ function svViewUc(s) {
   var ucS = s.uc || {}, srcMode = ucS.src == 'day' ? 'day' : 'period';
   var dayD = ucS.day || ymd(new Date());
   var o = svOpts('uc');
+  /* مفيش فترة مختارة؟ نبدأ بفترة المبيعات المرفوعة بدل ما نبدأ بشهر فاضي */
+  if (!ucS.from && !ucS.to) { var sp0 = svSalesSpan(); if (sp0.from) { o.from = sp0.from; o.to = sp0.to } }
   if (srcMode == 'day') o.day = dayD;
   if (srcMode == 'day' && !s.dayBusy && usersDbReady() && !((A.salesDayLoaded || {})[dayD])) { setTimeout(svUcLoadDay, 0) }
   var R = svUnderCost(o) || {};
@@ -12774,7 +12840,7 @@ function svViewUc(s) {
         '<div class="hint">لو الصنف موجود في الفواتير باسم مختلف، اختاره من عمود «تأكيد الصنف» تحت مرة واحدة — الربط بيفضل محفوظ.</div>') : '') +
       '</div>'
     : '';
-  return svSavePanel() + srcBox + svNoPurBanner() + why + svFilters(o, true, srcMode == 'day') +
+  return svSavePanel() + srcBox + svSalesLoadedTag(o) + (srcMode == 'day' ? '' : svNoSalesBanner(o, 'uc')) + svNoPurBanner() + why + svFilters(o, true, srcMode == 'day') +
     '<div class="card"><div class="row" style="justify-content:flex-end;gap:6px">' +
     '<button class="sm" onclick="svXlUc()">Excel</button>' +
     '<button class="sm" onclick="svPdfUc()">PDF</button>' +
@@ -12904,7 +12970,7 @@ function svViewInv(s) {
     : '';
   var cntTag = '<span class="tag t-ok">أول المدة: ' + (R.openC ? esc(R.openC.date || '') : 'مفيش') + '</span> ' +
     '<span class="tag ' + (R.closeC ? 't-ok' : 't-mut') + '">نهاية المدة: ' + (R.closeC ? esc(R.closeC.date || '') : 'مفيش') + '</span>';
-  return svInvTabs(s) + svNoPurBanner() + '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end">' +
+  return svInvTabs(s) + svSalesLoadedTag({ from: RG.from, to: RG.to }) + svNoSalesBanner({ from: RG.from, to: RG.to }, 'inv') + svNoPurBanner() + '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end">' +
     '<div><label class="mut" style="display:block;font-size:12px">من تاريخ</label>' +
     '<input class="spi" type="date" style="width:150px" value="' + esc(RG.from) + '" onchange="svInvSetFrom(this.value)"></div>' +
     '<div><label class="mut" style="display:block;font-size:12px">إلى تاريخ</label>' +
