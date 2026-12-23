@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="va4fac830a7";
+var BUILD="v09c131707c";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -11030,20 +11030,22 @@ async function svSaveMonth(m) {
     try { render() } catch (e) { }
     await W('acfg/sales_' + names[i], { list: parts[i], part: i + 1, of: parts.length, updatedAt: Date.now(), by: A.uid || '' })
   }
-  if (parts.length < names.length) {
-    await W('acfg/sales_' + names[parts.length], { list: [], part: parts.length + 1, of: parts.length, updatedAt: Date.now(), by: A.uid || '' })
+  /* تفريغ كل الأجزاء القديمة اللي بعد العدد الجديد (مش جزء واحد بس) */
+  for (var t = parts.length; t < names.length; t++) {
+    await W('acfg/sales_' + names[t], { list: [], part: t + 1, of: parts.length, updatedAt: Date.now(), by: A.uid || '' })
   }
   var wantLines = 0, wantTot = 0;
   list.forEach(function (r) { var ls = r.lines || []; wantLines += ls.length; ls.forEach(function (L) { wantTot += spn(L.t) }) });
   var readBack = async function () {
-    var gotRecs = 0, gotLines = 0, gotTot = 0;
-    for (var v = 0; v < parts.length; v++) {
+    var gotRecs = 0, gotLines = 0, gotTot = 0, docs = 0;
+    for (var v = 0; v < names.length; v++) {
       var gv = await FS.getDoc(FS.doc(DB, 'acfg/sales_' + names[v]));
       var lv = ((gv && gv.exists() && (gv.data() || {}).list) || []);
+      if (lv.length) docs++;
       gotRecs += lv.length;
       lv.forEach(function (r) { var ls = r.lines || []; gotLines += ls.length; ls.forEach(function (L) { gotTot += spn(L.t) }) })
     }
-    return { recs: gotRecs, lines: gotLines, tot: r2(gotTot) }
+    return { recs: gotRecs, lines: gotLines, tot: r2(gotTot), docs: docs }
   };
   var back = null;
   try { back = await readBack() } catch (e) { return { docs: parts.length, recs: list.length, lines: wantLines, verify: 'unknown' } }
@@ -11055,7 +11057,9 @@ async function svSaveMonth(m) {
   if (bad(back)) {
     return { docs: parts.length, recs: list.length, lines: wantLines, verify: 'mismatch', got: back }
   }
-  return { docs: parts.length, recs: list.length, lines: wantLines, verify: 'ok' }
+  /* لوحة «اللي محفوظ فعلًا» تتحدث لوحدها بعد أي حفظ */
+  try { svVerifySaved() } catch (e) { }
+  return { docs: parts.length, recs: list.length, lines: wantLines, verify: 'ok', read: back }
 }
 async function svLoadAll() {
   var ms = {};
@@ -11297,7 +11301,7 @@ function svInvSig(v) {
 }
 function svPost() {
   var s = svS(); if (!s.prev || !s.prev.length) { toast('مفيش بنود للترحيل'); return }
-  var byM = {}, dirty = {}, n = 0, skip = 0, upd = 0, dup = 0;
+  var byM = {}, dirty = {}, touched = {}, n = 0, skip = 0, upd = 0, dup = 0;
   s.prev.forEach(function (v) {
     var dt = v.date || (A.to || ymd(new Date()));
     var m = String(dt).slice(0, 7);
@@ -11328,15 +11332,16 @@ function svPost() {
       if (sameP) {
         sameP.lines = rec.lines; sameP.total = rec.total; sameP.date = rec.date;
         sameP.at = Date.now(); sameP.by = rec.by; sameP.byName = rec.byName; upd++;
+        touched[m] = (touched[m] || 0) + 1;
         dirty[m] = 1;
         return
       }
-      (byM[m] = byM[m] || []).push(rec); n++; return
+      (byM[m] = byM[m] || []).push(rec); n++; touched[m] = (touched[m] || 0) + 1; return
     }
     if (!rec.no) {
       /* بدون رقم فاتورة: نفس المحتوى بالظبط = مكرر بيتخطى */
       if (pool.some(function (x) { return svInvSig(x) == svInvSig(rec) })) { dup++; return }
-      (byM[m] = byM[m] || []).push(rec); n++; return
+      (byM[m] = byM[m] || []).push(rec); n++; touched[m] = (touched[m] || 0) + 1; return
     }
     var same = pool.filter(function (x) {
       return String(x.src || 'none') == String(rec.src) && String(x.date || '') == String(rec.date) && String(x.no || '') == String(rec.no)
@@ -11345,10 +11350,11 @@ function svPost() {
       /* موجود: بنستبدله بنفس المكان في نفس الشهر */
       same.lines = rec.lines; same.total = rec.total; same.cust = rec.cust || same.cust || '';
       same.at = Date.now(); same.by = rec.by; same.byName = rec.byName; upd++;
+      touched[m] = (touched[m] || 0) + 1;
       dirty[m] = 1;
       return
     }
-    (byM[m] = byM[m] || []).push(rec); n++
+    (byM[m] = byM[m] || []).push(rec); n++; touched[m] = (touched[m] || 0) + 1
   });
   var ms = Object.keys(byM);
   Object.keys(dirty).forEach(function (m) { if (ms.indexOf(m) < 0) ms.push(m) });
@@ -11373,8 +11379,16 @@ function svPost() {
       A.sv.saveState = { phase: 'fail', at: Date.now(), err: 'التحقق بعد الحفظ فشل — اللي في قاعدة البيانات: ' + (g.recs || 0) + ' سجل / ' + (g.lines || 0) + ' بند، والمفروض: ' + mismatch.recs + ' سجل / ' + mismatch.lines + ' بند' };
       svSaveNote(A.sv.saveState); toast('الحفظ ما اتأكدش — جرّب «ترحيل» تاني'); render(); return
     }
-    A.sv.saveState = { phase: unknown ? 'warn' : 'ok', at: Date.now(), docs: docs, lines: lines, recs: n + upd };
+    /* سجلات في الشهر مش من الملف ده (دفعة قديمة) — تظهر بالسنة على الشاشة بدل ما تفضل مخفية */
+    var extra = 0, extraM = [];
+    ms.forEach(function (m) {
+      var ex = svMonthStat(m).recs - (touched[m] || 0);
+      if (ex > 0) { extra += ex; extraM.push(m + ' · ' + ex) }
+    });
+    A.sv.saveState = { phase: unknown ? 'warn' : 'ok', at: Date.now(), docs: docs, lines: lines, recs: n + upd, extra: extra, extraM: extraM };
     svSaveNote(A.sv.saveState);
+    /* لوحة «اللي محفوظ فعلًا» تتحدث لوحدها من غير ما يضغط زرار */
+    if (!unknown) { try { svVerifySaved() } catch (e) { } }
     try { aud('رفع مبيعات', '', '', n + ' جديد · ' + upd + ' محدّث · ' + dup + ' مكرر · ' + skip + ' متخطى') } catch (e) { }
     s.prev = null;
     var msg = 'اترحّل ' + n + ' فاتورة';
@@ -11447,13 +11461,53 @@ function _svSalesLines(o) {
   return out
 }
 function svSalesLines(o) { o = o || {}; return svMemo('s|' + (o.from || '') + '|' + (o.to || '') + '|' + (o.item || ''), function () { return _svSalesLines(o) }) }
+/* ===== مبيعات اليوم (مستقلة عن لقطة الفترة) =====
+   كل يوم ليه مستنده: acfg/sales_day_YYYY-MM-DD — مطابق لنمط sales_.* في القواعد، فمفيش تغيير في القواعد.
+   رفع نفس اليوم تاني بيستبدل بيانات اليوم، ومابيمسّش لقطة الفترة اللي بيقرا منها الجرد والدوران. */
+function svDayDocName(date) { return 'sales_day_' + String(date || '') }
+function svDayRec(date) { return (A.salesDay || {})[String(date)] || null }
+async function svLoadDay(date) {
+  date = String(date || '');
+  if (!date) return null;
+  A.salesDay = A.salesDay || {}; A.salesDayLoaded = A.salesDayLoaded || {};
+  if (A.salesDayLoaded[date] || !usersDbReady()) return A.salesDay[date] || null;
+  try {
+    var g = await FS.getDoc(FS.doc(DB, 'acfg/' + svDayDocName(date)));
+    A.salesDay[date] = (g && g.exists() && (g.data() || {}).rec) || null
+  } catch (e) { A.salesDay[date] = A.salesDay[date] || null }
+  A.salesDayLoaded[date] = 1;
+  return A.salesDay[date]
+}
+async function svSaveDay(date, rec) {
+  date = String(date || '');
+  A.salesDay = A.salesDay || {}; A.salesDayLoaded = A.salesDayLoaded || {};
+  A.salesDay[date] = rec; A.salesDayLoaded[date] = 1;
+  await W('acfg/' + svDayDocName(date), { rec: rec, updatedAt: Date.now(), by: A.uid || '' });
+  var g = await FS.getDoc(FS.doc(DB, 'acfg/' + svDayDocName(date)));
+  var got = ((g && g.exists() && (g.data() || {}).rec) || null);
+  var want = (rec.lines || []).length, have = (got && got.lines ? got.lines.length : 0);
+  if (have !== want) throw new Error('التحقق بعد الحفظ فشل — اللي في قاعدة البيانات ' + have + ' بند والمفروض ' + want);
+  return { lines: want }
+}
+/* بنود اليوم بنفس شكل بنود الفترة عشان أندر كوست يشتغل عليها زي ما هو */
+function svDayLines(date) {
+  var r = svDayRec(date);
+  if (!r) return [];
+  return (r.lines || []).map(function (L) {
+    var key = svKey(L.n, L.c), mk = (A.sv && A.sv.map) || {};
+    if (mk[key]) key = mk[key];
+    return { date: String(date), no: L.no || '', n: L.n || '', c: L.c || '', q: spn(L.q), p: spn(L.p), t: spn(L.t), u: L.u || '', mask: L.mask || 0, sup: L.sup || r.sup || '', key: key }
+  })
+}
 /* ---------- تقرير أندر كوست ---------- */
 function svUnderCost(o) {
   o = o || {};
   var idx = svPurchIdx(o), M = svMatchIdx();
   var rows = [], unsure = [], tot = 0, qtot = 0, how = { code: 0, barcode: 0, masked: 0, short: 0, name: 0, fuzzy: 0, none: 0 };
   var noMatch = {}, nLines = 0;
-  svSalesLines(o).forEach(function (L) {
+  /* o.day = نشتغل على مبيعات اليوم ده بس؛ غير كده على لقطة الفترة */
+  var LINES = o.day ? svDayLines(o.day) : svSalesLines(o);
+  LINES.forEach(function (L) {
     if (o.item && L.key != o.item) return;
     nLines++;
     var key = L.key, e = idx[key] || null, h = e ? 'code' : '';
@@ -11482,7 +11536,7 @@ function svUnderCost(o) {
   });
   rows.sort(function (a, b) { return b.loss - a.loss });
   var top = Object.keys(noMatch).map(function (k) { return noMatch[k] }).sort(function (a, b) { return b.q - a.q }).slice(0, 12);
-  return { rows: rows, unsure: unsure, loss: tot, qty: qtot, how: how, lines: nLines, top: top }
+  return { rows: rows, unsure: unsure, loss: tot, qty: qtot, how: how, lines: nLines, top: top, day: o.day || '' }
 }
 /* ---------- جرد الأصناف ---------- */
 /* ---------- جرد أول المدة ونهاية المدة ---------- */
@@ -11503,7 +11557,7 @@ function _svStock(o) {
   var to = o.to || spEnd(String(from).slice(0, 7));
   var perFrom = String(from).slice(0, 7), perTo = String(to).slice(0, 7);
   var idx = svPurchIdx({ from: from, to: to, sup: o.sup });
-  var openC = svCountByKind(perFrom, 'open'), closeC = svCountByKind(perTo, 'close');
+  var openC = svCountAt('open', from, 31) || svCountAt('close', from, 31, true), closeC = svCountAt('close', to, 31, false, from);
   var stock = {};
   Object.keys(idx).forEach(function (k) {
     var e = idx[k];
@@ -11555,7 +11609,7 @@ function svCountNew() {
   var rec = {
     id: 'cn' + Date.now().toString(36), date: d, at: Date.now(), by: A.uid || '', byName: A.name || '', items: {},
     kind: (svS().cntKind == 'open' ? 'open' : 'close'),
-    period: String((svS().inv && svS().inv.period) || d.slice(0, 7))
+    period: d.slice(0, 7)
   };
   svCounts().push(rec);
   W('acfg/counts', { list: svCounts() }).then(function () { svS().cntOpen = rec.id; svS().tab = 'inv'; render() }, function () { toast('تعذّر حفظ الجرد') })
@@ -11678,7 +11732,7 @@ function svCntPost() {
     else unsure.push({ n: r.n || '', c: r.c || '', q: spn(r.q), why: r.why || 'محتاج تأكيد' })
   });
   if (!n && !unsure.length) { toast('مفيش صفوف صالحة'); return }
-  var per = String((s.inv && s.inv.period) || (s.cntPrev.date || '').slice(0, 7) || svMonth()).slice(0, 7);
+  var per = String((s.cntPrev.date || '').slice(0, 7) || (s.inv && s.inv.period) || svMonth()).slice(0, 7);
   var rec = {
     id: 'cn' + Date.now().toString(36), date: s.cntPrev.date || ymd(new Date()), at: Date.now(),
     by: A.uid || '', byName: A.name || '', items: items, unsure: unsure,
@@ -11703,6 +11757,27 @@ function svCntFix(cid, i, key) {
 }
 
 /* ---------- جرد أول المدة ونهاية المدة ---------- */
+/* أول المدة = آخر جرد «أول المدة» بتاريخ على أو قبل بداية الفترة، ونهاية المدة = آخر جرد
+   «نهاية المدة» بتاريخ على أو قبل آخر الفترة. كده الشهر والسنة بيشتغلوا بنفس المنطق. */
+function svCountAt(kind, boundary, days, mustBeBefore, afterDate) {
+  /* أقرب جرد من النوع ده لبداية/آخر الفترة، بحد أقصى 31 يوم بعيد عنها — عشان ما نستخدمش
+     جرد قديم يخلي الرصيد الدفتري أو العجز يطلع غلط. القبل بيغلب البعد لو الاتنين في المدى. */
+  var b = String(boundary || ''); if (!b) return null;
+  var lim = days || 31, best = null;
+  svCounts().forEach(function (c, ci) {
+    if ((c.kind || 'close') != kind) return;
+    var d = String(c.date || (c.period ? c.period + '-01' : ''));
+    if (!d) return;
+    var diff = Math.round((Date.parse(b) - Date.parse(d)) / 86400000); /* موجب = الجرد قبل الحد */
+    if (diff < -lim || diff > lim) return;
+    if (mustBeBefore && diff < 0) return;
+    if (afterDate && !(d > String(afterDate))) return;
+    var score = [diff < 0 ? 1 : 0, Math.abs(diff)];
+    if (!best || score[0] < best.score[0] || (score[0] == best.score[0] && (score[1] < best.score[1] ||
+      (score[1] == best.score[1] && (d > best.date || (d == best.date && ci > best.ci)))))) best = { c: c, score: score, date: d, ci: ci }
+  });
+  return best ? best.c : null
+}
 function svCountByKind(period, kind) {
   var L = svCounts().filter(function (c) {
     var k = c.kind || 'close';
@@ -11735,13 +11810,13 @@ function svUcTableRows(R) {
   return out
 }
 function svXlInv() {
-  var o = svOpts('inv'), R = svStock(o);
-  var head = [['تقرير جرد الأصناف'], ['الشركة', coName()], ['الفترة', R.period],
+  var o = svInvOpts(), R = svStock(o);
+  var head = [['تقرير جرد الأصناف'], ['الشركة', coName()], ['من', R.from || ''], ['إلى', R.to || ''],
     ['جرد أول المدة', R.openC ? (R.openC.date || '') : 'مفيش — اتحسب صفر'],
     ['جرد نهاية المدة', R.closeC ? (R.closeC.date || '') : 'مفيش'], ['تاريخ التصدير', xlDateTag()], []];
-  xlBookDownload('جرد-الأصناف-' + R.period + '-' + xlDateTag() + '.xlsx',
+  xlBookDownload('جرد-الأصناف-' + (R.from || '') + '_' + (R.to || '') + '-' + xlDateTag() + '.xlsx',
     [{ name: 'جرد الأصناف', rows: head.concat(svInvTableRows(R)), widths: [30, 12, 11, 11, 11, 13, 13, 14, 11, 12] }]);
-  try { aud('تصدير Excel جرد', '', '', R.period + ' · ' + R.rows.length + ' صنف') } catch (e) { }
+  try { aud('تصدير Excel جرد', '', '', (R.from || '') + '→' + (R.to || '') + ' · ' + R.rows.length + ' صنف') } catch (e) { }
 }
 function svXlUc() {
   var o = svOpts('uc'), R = svUnderCost(o);
@@ -11761,7 +11836,7 @@ function svInvSheetHTML(R) {
       '<td class="n">' + (e.counted != null ? f2(e.counted) : '—') + '</td><td class="n">' + d + '</td><td class="n">' + dv + '</td></tr>'
   }).join('');
   return '<div class="st">' + sheetHead('تقرير جرد الأصناف',
-    '<div>الفترة: <span dir="ltr">' + esc(R.period) + '</span></div>' +
+    '<div>الفترة: من <span dir="ltr">' + esc(R.from || '') + '</span> إلى <span dir="ltr">' + esc(R.to || '') + '</span></div>' +
     '<div>جرد أول المدة: ' + (R.openC ? '<span dir="ltr">' + esc(R.openC.date || '') + '</span>' : '<b>مفيش — اتحسب صفر</b>') + '</div>' +
     '<div>جرد نهاية المدة: ' + (R.closeC ? '<span dir="ltr">' + esc(R.closeC.date || '') + '</span>' : '<b>مفيش</b>') + '</div>' +
     '<div>تاريخ الطباعة: <span dir="ltr">' + today + '</span></div>') +
@@ -11785,8 +11860,8 @@ function svUcSheetHTML(R) {
     '<tr class="tot"><td colspan="7" class="c">إجمالي الخسارة</td><td class="n">' + f2(R.loss) + '</td></tr></tbody></table></div>'
 }
 function svPdfInv() {
-  var R = svStock(svOpts('inv'));
-  pdfSheetHTML(svInvSheetHTML(R), 'جرد-الأصناف-' + R.period + '.pdf', 'جرد الأصناف')
+  var R = svStock(svInvOpts());
+  pdfSheetHTML(svInvSheetHTML(R), 'جرد-الأصناف-' + R.from + '_' + R.to + '.pdf', 'جرد الأصناف')
 }
 function svPdfUc() {
   var o = svOpts('uc'), R = svUnderCost(o);
@@ -12251,7 +12326,7 @@ function svBar(s) {
   return '<div class="bar"><div class="ttl">المبيعات والأصناف</div><div class="acts">' +
     t('up', 'رفع المبيعات') + (svSrepOn() ? t('srep', 'تقرير المبيعات') : '') + t('uc', 'أندر كوست') + t('inv', 'جرد الأصناف') + t('turn', 'دوران الأصناف') + t('buy', 'المشتريات') + '</div></div>'
 }
-function svFilters(o, withItem) {
+function svFilters(o, withItem, noDates) {
   var sups = (A.sups || []).map(function (x) { return '<option value="' + esc(x.id) + '"' + (o.sup == x.id ? ' selected' : '') + '>' + esc(x.name || '') + '</option>' }).join('');
   var it = '';
   if (withItem) {
@@ -12266,8 +12341,9 @@ function svFilters(o, withItem) {
       (opts.length > shownOpts.length ? '<div class="mut" style="font-size:11px">بيتعرض أول ' + shownOpts.length + ' من ' + opts.length + ' صنف في القايمة — الفلتر نفسه بيمشي على الكل.</div>' : '') + '</div>'
   }
   return '<div class="card"><div class="row" style="flex-wrap:wrap;gap:8px;align-items:flex-end">' +
-    '<div><label class="mut" style="display:block;font-size:12px">من</label><input class="spi" type="date" style="width:135px" value="' + esc(o.from || '') + '" onchange="svFilter(\'from\',this.value)"></div>' +
-    '<div><label class="mut" style="display:block;font-size:12px">إلى</label><input class="spi" type="date" style="width:135px" value="' + esc(o.to || '') + '" onchange="svFilter(\'to\',this.value)"></div>' +
+    (noDates ? '<div><label class="mut" style="display:block;font-size:12px">التقرير على اليوم المختار فوق</label></div>' :
+    ('<div><label class="mut" style="display:block;font-size:12px">من</label><input class="spi" type="date" style="width:135px" value="' + esc(o.from || '') + '" onchange="svFilter(\'from\',this.value)"></div>' +
+     '<div><label class="mut" style="display:block;font-size:12px">إلى</label><input class="spi" type="date" style="width:135px" value="' + esc(o.to || '') + '" onchange="svFilter(\'to\',this.value)"></div>')) +
     '<div style="flex:0 1 200px"><label class="mut" style="display:block;font-size:12px">المورد</label>' +
     '<select class="spi" style="width:100%" onchange="svFilter(\'sup\',this.value)"><option value="">كل الموردين</option>' + sups + '</select></div>' +
     it + '</div></div>'
@@ -12297,7 +12373,9 @@ function svSavePanel() {
   if (st.phase == 'ok') {
     return '<div class="card"><div class="hd" style="color:#1d7a46">اتحفظ ✓</div><div class="hint">' +
       '<b dir="ltr">' + esc(st.recs || 0) + '</b> سجل · <b dir="ltr">' + esc(st.lines || 0) + '</b> بند · <b dir="ltr">' + esc(st.docs || 0) + '</b> مستند · ' +
-      'اتأكدنا بالقراءة من قاعدة البيانات · <span dir="ltr">' + esc(svAdjWhen(st.at)) + '</span></div></div>'
+      'اتأكدنا بالقراءة من قاعدة البيانات · <span dir="ltr">' + esc(svAdjWhen(st.at)) + '</span></div>' +
+      (st.extra ? '<div class="hint" style="color:#b45309">فيه <b dir="ltr">' + esc(st.extra) + '</b> سجل في الشهر مش من الملف ده (دفعة قديمة). شوف «المبيعات المرفوعة» تحت: امسح الدفعة القديمة، أو امسح الشهر وارفع الملف تاني.</div>' : '') +
+      '</div>'
   }
   return '<div class="card warnc"><div class="hd" style="color:#b91c1c">الحفظ ما نجحش</div>' +
     '<div>' + esc(st.err || 'سبب غير معروف') + '</div>' +
@@ -12363,16 +12441,16 @@ function svViewUp(s) {
       '<div class="row" style="margin-top:6px"><button class="sm" onclick="svPrevAddLine(' + i + ')">+ بند</button></div></div>'
   }).join('');
   var months = Object.keys(A.sales || {}).sort().reverse().map(function (m) {
-    var L = A.sales[m] || [], t = L.reduce(function (a, x) {
-      var ls = x.lines || [];
-      return a + (ls.length ? ls.reduce(function (b, y) { return b + spn(y.t) }, 0) : spn(x.total))
-    }, 0);
-    t = r2(t);
-    var nc = L.filter(function (x) { return x.src == 'cash' }).length;
-    var nu = L.filter(function (x) { return x.src == 'cust' }).length;
-    var nn = L.length - nc - nu;
-    if (!svSrepOn()) return '<tr><td dir="ltr">' + esc(m) + '</td><td class="n">' + L.length + '</td><td class="n">' + f2(t) + '</td></tr>';
-    return '<tr><td dir="ltr">' + esc(m) + '</td><td class="n">' + L.length + '</td><td class="n">' + nc + '</td><td class="n">' + nu + '</td><td class="n">' + nn + '</td><td class="n">' + f2(t) + '</td></tr>'
+    var st0 = svMonthStat(m), bs = svMonthBatches(m);
+    var rows = bs.map(function (b) {
+      return '<tr><td>' + esc(svBatchLabel(b.key)) + '</td><td class="n">' + b.recs + '</td><td class="n">' + b.lines + '</td>' +
+        '<td class="n">' + f2(b.total) + '</td><td class="c mut" dir="ltr" style="font-size:11px">' + (b.at ? esc(svAdjWhen(b.at)) : '—') + '</td>' +
+        '<td class="c"><button class="sm no" onclick="svDelBatch(\'' + esc(m) + '\',\'' + esc(b.key) + '\')">امسح الدفعة</button></td></tr>'
+    }).join('');
+    return '<tr><td dir="ltr"><b>' + esc(m) + '</b></td><td class="n">' + st0.recs + '</td><td class="n">' + st0.lines + '</td><td class="n">' + f2(st0.total) + '</td>' +
+      '<td class="c">' + bs.length + (bs.length > 1 ? ' <span class="tag t-warn">أكتر من دفعة</span>' : '') + '</td>' +
+      '<td class="c"><button class="sm no" onclick="svDelMonth(\'' + esc(m) + '\')">امسح الشهر</button></td></tr>' +
+      '<tr><td colspan="6" style="padding:0 0 8px"><div class="sc"><table class="spt" style="margin:0"><thead><tr><th>الدفعة</th><th class="n">سجل</th><th class="n">بند</th><th class="n">الإجمالي</th><th class="c">آخر رفع</th><th class="c"></th></tr></thead><tbody>' + rows + '</tbody></table></div></td></tr>'
   }).join('');
   var src = s.upSrc == 'cust' ? 'cust' : (s.upSrc == 'cash' ? 'cash' : 'all');
   /* إجمالي المبيعات المرفوعة (من عمود اجمالي الصافي / إجمالي الفاتورة) */
@@ -12431,12 +12509,173 @@ function svViewUp(s) {
       (s.info ? (s.info.rows + ' بند · ' + s.info.sups + ' مورد') : 'بنود كتير') + ') — الترحيل بيمشي على الكل.</div>' : '') +
     '</div>' +
     body +
-    (months ? '<div class="card"><div class="hd">المبيعات المرفوعة</div><div class="sc"><table class="spt"><thead><tr><th>الشهر</th><th class="n">فواتير</th>' +
-      (svSrepOn() ? '<th class="n">كاشير</th><th class="n">عملاء</th><th class="n">غير محدد</th>' : '') +
-      '<th class="n">الإجمالي</th></tr></thead><tbody>' + months + '</tbody></table></div></div>' : '')
+    (months ? '<div class="card"><div class="hd">المبيعات المرفوعة — بالشهر وبالدفعة</div>' +
+      '<div class="hint">كل رفعة بتتحفظ كدفعة لوحدها (المصدر + الفترة). لو الشهر فيه أكتر من دفعة، الإجماليات فوق بتحسبهم كلهم — راجع الدفعات وامسح اللي مش مظبوط.</div>' +
+      '<div class="sc"><table class="spt sptw"><thead><tr><th>الشهر</th><th class="n">سجل</th><th class="n">بند</th><th class="n">الإجمالي</th><th class="c">دفعات</th><th class="c"></th></tr></thead><tbody>' + months + '</tbody></table></div></div>' : '')
+}
+/* ===== دفعات الشهر: كل رفعة بتتجمّع بمفتاح (المصدر + الفترة) =====
+   الترحيل بيضيف مش بيستبدل إلا لو نفس المصدر ونفس الفترة ونفس المورد — فممكن يفضل أكتر من دفعة في الشهر. */
+function svBatchKey(r) {
+  r = r || {};
+  var p = r.period || null;
+  return String(r.src || 'none') + '|' + (p ? (String(p.from || '') + '_' + String(p.to || '')) : String(r.kind || 'inv'))
+}
+function svBatchLabel(k) {
+  var a = String(k).split('|'), per = a[1] || '';
+  if (per.indexOf('_') > -1) { var b = per.split('_'); return svUpSrcName(a[0]) + ' · من ' + (b[0] || '—') + ' إلى ' + (b[1] || '—') }
+  return svUpSrcName(a[0]) + ' · ' + (per == 'period' ? 'فترة' : 'فواتير')
+}
+function svMonthBatches(m) {
+  var out = {}, L = (A.sales || {})[m] || [];
+  L.forEach(function (r) {
+    var k = svBatchKey(r), b = out[k] || (out[k] = { key: k, recs: 0, lines: 0, total: 0, at: 0 });
+    b.recs++;
+    var ls = r.lines || [];
+    b.lines += ls.length;
+    b.total += ls.length ? ls.reduce(function (a, x) { return a + spn(x.t) }, 0) : spn(r.total);
+    if ((r.at || 0) > b.at) b.at = r.at || 0
+  });
+  return Object.keys(out).map(function (k) { var b = out[k]; b.total = r2(b.total); return b })
+}
+function svMonthStat(m) {
+  var L = (A.sales || {})[m] || [], lines = 0, tot = 0;
+  L.forEach(function (r) { var ls = r.lines || []; lines += ls.length; tot += ls.length ? ls.reduce(function (a, x) { return a + spn(x.t) }, 0) : spn(r.total) });
+  return { recs: L.length, lines: lines, total: r2(tot) }
+}
+async function svWriteMonthList(m, list) {
+  var old = (A.sales || {})[m] || [];
+  A.sales[m] = list; A.salesLoaded = A.salesLoaded || {}; A.salesLoaded[m] = 1;
+  try { return await svSaveMonth(m) } catch (e) { A.sales[m] = old; throw e }
+}
+function svDelBatch(m, key) {
+  var L = ((A.sales || {})[m] || []), keep = L.filter(function (r) { return svBatchKey(r) !== key });
+  var drop = L.length - keep.length;
+  if (!drop) { toast('مفيش حاجة تتحذف'); return }
+  var st0 = svMonthStat(m), bl = svBatchLabel(key);
+  if (!confirm('هيتحذف ' + drop + ' سجل من مبيعات ' + m + ' (' + bl + ').\nفضل الشهر: ' + (st0.recs - drop) + ' سجل.\nمش هينفع ترجع — تكمّل؟')) return;
+  var st = svS();
+  st.saveState = { phase: 'saving', i: 1, of: 1, at: Date.now() }; svSaveNote(st.saveState); render();
+  svWriteMonthList(m, keep).then(function () {
+    st.saveState = { phase: 'ok', at: Date.now(), docs: 0, lines: 0, recs: keep.length }; svSaveNote(st.saveState);
+    try { svVerifySaved() } catch (e) { }
+    try { aud('حذف دفعة مبيعات', m, bl, drop + ' سجل') } catch (e) { }
+    toast('اتحذفت الدفعة — فضل ' + keep.length + ' سجل في ' + m); render()
+  }, function (e) {
+    var msg = svSaveErrMsg(e);
+    st.saveState = { phase: 'fail', at: Date.now(), err: msg }; svSaveNote(st.saveState);
+    toast('الحذف ما نجحش: ' + msg); render()
+  })
+}
+function svDelMonth(m) {
+  var L = ((A.sales || {})[m] || []);
+  if (!L.length) { toast('الشهر ده مافيهوش مبيعات'); return }
+  var st0 = svMonthStat(m);
+  if (!confirm('هيتحذف كل مبيعات ' + m + ': ' + st0.recs + ' سجل · ' + st0.lines + ' بند · إجمالي ' + f2(st0.total) + '.\nمش هينفع ترجع.')) return;
+  if (!confirm('تأكيد تاني: مسح مبيعات شهر ' + m + ' نهائيًا؟')) return;
+  var st = svS();
+  st.saveState = { phase: 'saving', i: 1, of: 1, at: Date.now() }; svSaveNote(st.saveState); render();
+  svWriteMonthList(m, []).then(function () {
+    st.saveState = { phase: 'ok', at: Date.now(), docs: 0, lines: 0, recs: 0 }; svSaveNote(st.saveState);
+    try { svVerifySaved() } catch (e) { }
+    try { aud('مسح مبيعات شهر', m, '', st0.recs + ' سجل · ' + f2(st0.total)) } catch (e) { }
+    toast('اتمسحت مبيعات ' + m); render()
+  }, function (e) {
+    var msg = svSaveErrMsg(e);
+    st.saveState = { phase: 'fail', at: Date.now(), err: msg }; svSaveNote(st.saveState);
+    toast('المسح ما نجحش: ' + msg); render()
+  })
+}
+/* ===== واجهة مبيعات اليوم جوه أندر كوست ===== */
+function svPickDay() {
+  var el = document.getElementById('sv_day_file');
+  if (el) el.click()
+}
+function svUcSetSrc(k) {
+  var s = svS(); s.uc = s.uc || {};
+  s.uc.src = (k == 'day' ? 'day' : 'period');
+  if (!s.uc.day) s.uc.day = ymd(new Date());
+  render();
+  if (s.uc.src == 'day') svUcLoadDay()
+}
+function svUcSetDay(v) {
+  var s = svS(); s.uc = s.uc || {};
+  s.uc.day = String(v || ymd(new Date())); s.uc.src = 'day';
+  render(); svUcLoadDay()
+}
+function svUcLoadDay() {
+  var s = svS(), d = (s.uc || {}).day;
+  if (!d || s.dayBusy) return;
+  s.dayBusy = 1; render();
+  svLoadDay(d).then(function () { s.dayBusy = 0; render() }, function () { s.dayBusy = 0; render() })
+}
+function svDayRead(input) {
+  var f = input && input.files && input.files[0]; if (!f) return;
+  var s = svS(), d = (s.uc || {}).day || ymd(new Date());
+  s.dayBusy = 1; s.dayErr = ''; render();
+  var fr = new FileReader();
+  fr.onload = function () {
+    try {
+      var txt = upDecode(fr.result);
+      var rows = /\.html?$/.test(String(f.name || '').toLowerCase()) ? svHtmlRows(txt) : upCsvRows(txt);
+      var res = svRowsToLines(rows, { from: d, to: d, src: 'all' });
+      var lines = [];
+      (res.invs || []).forEach(function (v) { (v.lines || []).forEach(function (L) { L.sup = v.sup || ''; lines.push(L) }) });
+      s.dayPrev = { date: d, lines: lines, info: res.info || null, errs: res.errs || [], file: String(f.name || '') };
+      if (!lines.length) s.dayErr = 'الملف ما فيهوش بنود مفهومة — اتأكد إنه تقرير مبيعات فيه اسم الصنف وكمية أو إجمالي.'
+    } catch (e) { s.dayErr = 'تعذّر قراءة الملف' }
+    s.dayBusy = 0; render()
+  };
+  fr.readAsArrayBuffer(f)
+}
+function svDayPost() {
+  var s = svS(), p = s.dayPrev;
+  if (!p || !p.lines || !p.lines.length) { toast('مفيش بنود لليوم ده'); return }
+  var tot = p.lines.reduce(function (a, L) { return a + (L.tv ? spn(L.t) : (spn(L.t) || r2(spn(L.q) * spn(L.p)))) }, 0);
+  var rec = {
+    date: p.date, src: 'all', file: p.file || '',
+    lines: p.lines.map(function (L) {
+      return { n: L.n || '', c: L.c || '', q: spn(L.q), p: spn(L.p), t: (L.tv ? spn(L.t) : r2(spn(L.q) * spn(L.p))), tv: L.tv ? 1 : 0, u: L.u || '', mask: L.mask ? 1 : 0, sup: L.sup || '' }
+    }),
+    total: r2(tot), at: Date.now(), by: A.uid || '', byName: A.name || ''
+  };
+  s.saveState = { phase: 'saving', i: 1, of: 1, at: Date.now() }; svSaveNote(s.saveState); render();
+  svSaveDay(p.date, rec).then(function (r) {
+    s.saveState = { phase: 'ok', at: Date.now(), docs: 1, lines: r.lines, recs: 1 }; svSaveNote(s.saveState);
+    s.dayPrev = null;
+    try { aud('رفع مبيعات يوم', p.date, '', r.lines + ' بند') } catch (e) { }
+    toast('اتحفظت مبيعات يوم ' + p.date + ' — ' + r.lines + ' بند'); render()
+  }, function (e) {
+    var msg = svSaveErrMsg(e);
+    s.saveState = { phase: 'fail', at: Date.now(), err: msg }; svSaveNote(s.saveState);
+    toast('الحفظ ما نجحش: ' + msg); render()
+  })
 }
 function svViewUc(s) {
-  var o = svOpts('uc'), R = svUnderCost(o);
+  var ucS = s.uc || {}, srcMode = ucS.src == 'day' ? 'day' : 'period';
+  var dayD = ucS.day || ymd(new Date());
+  var o = svOpts('uc');
+  if (srcMode == 'day') o.day = dayD;
+  if (srcMode == 'day' && !s.dayBusy && usersDbReady() && !((A.salesDayLoaded || {})[dayD])) { setTimeout(svUcLoadDay, 0) }
+  var R = svUnderCost(o) || {};
+  var dayRec = srcMode == 'day' ? svDayRec(dayD) : null;
+  var dayTot = s.dayPrev && s.dayPrev.lines ? r2(s.dayPrev.lines.reduce(function (a, L) { return a + (L.tv ? spn(L.t) : (spn(L.t) || r2(spn(L.q) * spn(L.p)))) }, 0)) : 0;
+  var srcBox = '<div class="card"><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">' +
+    '<span class="mut" style="font-size:12px">مصدر المبيعات:</span>' +
+    '<button class="sm' + (srcMode == 'period' ? ' pri' : '') + '" onclick="svUcSetSrc(\'period\')">مبيعات الفترة المرفوعة</button>' +
+    '<button class="sm' + (srcMode == 'day' ? ' pri' : '') + '" onclick="svUcSetSrc(\'day\')">مبيعات يوم</button>' +
+    (srcMode == 'day' ? ('<span class="mut" style="font-size:12px;margin-inline-start:8px">اليوم:</span>' +
+      '<input class="spi" type="date" style="width:150px" value="' + esc(dayD) + '" onchange="svUcSetDay(this.value)">' +
+      '<button class="sm pri" onclick="svPickDay()">ارفع شيت اليوم</button>' +
+      '<input type="file" id="sv_day_file" accept=".csv,.txt,.xlsx,.xls,.html,.htm" style="display:none" onchange="svDayRead(this)">' +
+      (s.dayPrev ? '<button class="sm pri" onclick="svDayPost()">ترحيل ' + (s.dayPrev.lines || []).length + ' بند</button>' : '')) : '') +
+    '</div>' +
+    (srcMode == 'day' ? ('<div class="hint" style="margin-top:6px">' +
+      (s.dayBusy ? 'بيحمّل…' : (dayRec
+        ? ('مبيعات اليوم محفوظة: <b dir="ltr">' + (dayRec.lines || []).length + '</b> بند · إجمالي <b dir="ltr">' + f2(dayRec.total || 0) + '</b> · آخر رفع <span dir="ltr">' + esc(svAdjWhen(dayRec.at)) + '</span>')
+        : ('مفيش مبيعات مرفوعة ليوم <span dir="ltr">' + esc(dayD) + '</span> — ارفع شيت اليوم من الزرار اللي فوق، والتقرير هيقارن اليوم ده لوحده.'))) + '</div>') : '') +
+    (s.dayPrev && s.dayPrev.lines ? ('<div class="hint" style="margin-top:4px">معاينة اليوم <span dir="ltr">' + esc(s.dayPrev.date) + '</span>: <b dir="ltr">' + s.dayPrev.lines.length + '</b> بند · إجمالي <b dir="ltr">' + f2(dayTot) + '</b> — لسه ما اترحلتش.</div>') : '') +
+    (s.dayErr ? ('<div class="err show" style="margin-top:6px">' + esc(s.dayErr) + '</div>') : '') +
+    '</div>';
   var shownUc = svCapList(R.rows);
   /* غير المؤكد: أول 100 صف بس (القايمة جوه كل صف بتضخّم الصفحة) — زرار «عرض الكل» بيفتح الباقي */
   var shownUn = (A.sv && A.sv.showAll) ? R.unsure : R.unsure.slice(0, 100);
@@ -12482,7 +12721,7 @@ function svViewUc(s) {
         '<div class="hint">لو الصنف موجود في الفواتير باسم مختلف، اختاره من عمود «تأكيد الصنف» تحت مرة واحدة — الربط بيفضل محفوظ.</div>') : '') +
       '</div>'
     : '';
-  return svNoPurBanner() + why + svFilters(o, true) +
+  return svSavePanel() + srcBox + svNoPurBanner() + why + svFilters(o, true, srcMode == 'day') +
     '<div class="card"><div class="row" style="justify-content:flex-end;gap:6px">' +
     '<button class="sm" onclick="svXlUc()">Excel</button>' +
     '<button class="sm" onclick="svPdfUc()">PDF</button>' +
@@ -12504,13 +12743,54 @@ function svMapSet(from, to) {
   A.sv.map = A.sv.map || {}; A.sv.map[from] = to;
   W('acfg/itemmap', { map: A.sv.map }).then(function () { toast('اتأكد الصنف'); render() }, function () { toast('تعذّر الحفظ') })
 }
+/* فترة جرد الأصناف: من/إلى (سنة كاملة أو أي مدى)، والشهر مجرد اختصار سريع */
+function svInvRange(s) {
+  s = s || svS(); var inv = s.inv || {};
+  var per = inv.period || svMonth();
+  var from = String(inv.from || (per + '-01'));
+  var to = String(inv.to || spEnd(per));
+  if (from > to) { var t = from; from = to; to = t }
+  return { from: from, to: to, perFrom: from.slice(0, 7), perTo: to.slice(0, 7), month: per, label: from + ' → ' + to }
+}
+function svInvOpts() {
+  var RG = svInvRange(), o = svOpts('inv');
+  o.period = RG.perFrom; o.from = RG.from; o.to = RG.to;
+  return o
+}
+function svInvSetMonth(m) {
+  var s = svS(); s.inv = s.inv || {};
+  if (!m) return;
+  s.inv.period = m; s.inv.from = m + '-01'; s.inv.to = spEnd(m); s.cntOpen = ''; render()
+}
+function svInvSetFrom(v) {
+  var s = svS(); s.inv = s.inv || {};
+  if (!v) return;
+  s.inv.from = String(v);
+  if (s.inv.to && String(v) > String(s.inv.to)) s.inv.to = String(v);
+  s.cntOpen = ''; render()
+}
+function svInvSetTo(v) {
+  var s = svS(); s.inv = s.inv || {};
+  if (!v) return;
+  s.inv.to = String(v);
+  if (s.inv.from && String(v) < String(s.inv.from)) s.inv.from = String(v);
+  s.cntOpen = ''; render()
+}
+function svInvYear() {
+  var s = svS(); s.inv = s.inv || {};
+  var RG = svInvRange(s), y = String(RG.from || ymd(new Date())).slice(0, 4);
+  s.inv.from = y + '-01-01'; s.inv.to = y + '-12-31'; s.cntOpen = ''; render()
+}
 function svViewInv(s) {
-  var per = (s.inv && s.inv.period) || svMonth();
-  var o = svOpts('inv'); o.period = per; o.from = per + '-01'; o.to = spEnd(per);
+  var RG = svInvRange(s), per = RG.month;
+  var o = svInvOpts();
   var R = svStock(o), cnt = R.closeC;
-  var mos = (function () { var a = monthsList().slice(0, 18); if (a.indexOf(per) < 0) a.unshift(per); return a })().map(function (m) {
-    return '<option value="' + m + '"' + (m == per ? ' selected' : '') + '>' + m + '</option>'
-  }).join('');
+  /* الشهر المختار = الشهر اللي مداه بالظبط مساوي التواريخ اللي فوق، وإلا «—» (فترة مخصصة) */
+  var curM = (RG.from === RG.from.slice(0, 7) + '-01' && RG.to === spEnd(RG.from.slice(0, 7))) ? RG.from.slice(0, 7) : '';
+  var mos = '<option value=""' + (curM ? '' : ' selected') + '>— (الفترة اللي فوق)</option>' +
+    (function () { var a = monthsList().slice(0, 18); if (a.indexOf(per) < 0) a.unshift(per); return a })().map(function (m) {
+      return '<option value="' + m + '"' + (m == curM ? ' selected' : '') + '>' + m + '</option>'
+    }).join('');
   var allOpts = (function () { var idx = svAllIdx(); return Object.keys(idx).map(function (k) { return idx[k] }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar') }).slice(0, 500) })();
   var pv = '';
   if (s.cntPrev) {
@@ -12555,17 +12835,22 @@ function svViewInv(s) {
       '<td class="n">' + dif + '</td><td class="n">' + difV + '</td></tr>'
   }).join('');
   var warn = R.noOpen
-    ? '<div class="card warnc"><div><b>مفيش جرد أول المدة للفترة ' + esc(per) + '</b> — الحساب بدأ من صفر. ارفع شيت أول المدة فوق عشان الأرقام تبقى مظبوطة.</div></div>'
+    ? '<div class="card warnc"><div><b>مفيش جرد أول المدة قبل ' + esc(RG.from) + '</b> — الحساب بدأ من صفر. ارفع شيت أول المدة فوق بتاريخ قبل بداية الفترة عشان الرصيد الدفتري يطلع مظبوط.</div></div>'
     : '';
   var cntTag = '<span class="tag t-ok">أول المدة: ' + (R.openC ? esc(R.openC.date || '') : 'مفيش') + '</span> ' +
     '<span class="tag ' + (R.closeC ? 't-ok' : 't-mut') + '">نهاية المدة: ' + (R.closeC ? esc(R.closeC.date || '') : 'مفيش') + '</span>';
   return svNoPurBanner() + '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end">' +
-    '<div><label class="mut" style="display:block;font-size:12px">الفترة (شهر)</label>' +
-    '<select class="spi" onchange="svS().inv=svS().inv||{};svS().inv.period=this.value;svS().cntOpen=\'\';render()">' + mos + '</select></div>' +
+    '<div><label class="mut" style="display:block;font-size:12px">من تاريخ</label>' +
+    '<input class="spi" type="date" style="width:150px" value="' + esc(RG.from) + '" onchange="svInvSetFrom(this.value)"></div>' +
+    '<div><label class="mut" style="display:block;font-size:12px">إلى تاريخ</label>' +
+    '<input class="spi" type="date" style="width:150px" value="' + esc(RG.to) + '" onchange="svInvSetTo(this.value)"></div>' +
+    '<div><label class="mut" style="display:block;font-size:12px">أو اختار شهر</label>' +
+    '<select class="spi" onchange="svInvSetMonth(this.value)">' + mos + '</select></div>' +
+    '<div><button class="sm" onclick="svInvYear()">السنة كلها</button></div>' +
     '<div>' + cntTag + '</div>' +
     '<div style="margin-inline-start:auto" class="row"><button class="sm" onclick="svXlInv()">Excel</button>' +
     '<button class="sm" onclick="svPdfInv()">PDF</button>' +
-    '<button class="sm" onclick="doPrintSheet(svInvSheetHTML(svStock(svOpts(\'inv\'))))">طباعة</button></div>' +
+    '<button class="sm" onclick="doPrintSheet(svInvSheetHTML(svStock(svInvOpts())))">طباعة</button></div>' +
     '</div></div>' +
     '<div class="card"><div class="hd">شيتات الجرد</div>' +
     '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">' +
