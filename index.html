@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="vb91e02d24d";
+var BUILD="v89061e4791";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -11061,6 +11061,17 @@ async function svSaveMonth(m) {
   try { svVerifySaved() } catch (e) { }
   return { docs: parts.length, recs: list.length, lines: wantLines, verify: 'ok', read: back }
 }
+/* المبيعات لازم تكون محمّلة قبل أي تقرير بيقراها. من غير كده التقارير بتقرا ذاكرة فاضية
+   وتطلع المشتريات بس — ودي مشكلة حقيقية على جهاز رابي (23/12). */
+var SV_ENSURE = 0;
+function svEnsureLoaded() {
+  if (SV_ENSURE || !usersDbReady()) return;
+  SV_ENSURE = 1;
+  try {
+    svLoadAll().then(function () { SV_ENSURE = 2; try { render() } catch (e) { } },
+      function () { SV_ENSURE = 0 })
+  } catch (e) { SV_ENSURE = 0 }
+}
 async function svLoadAll() {
   var ms = {};
   Object.keys(A.all || {}).forEach(function (k) { var d = A.all[k]; if (d && d.month) ms[d.month] = 1 });
@@ -12684,6 +12695,7 @@ function svDayPost() {
   })
 }
 function svViewUc(s) {
+  try { setTimeout(svEnsureLoaded, 0) } catch (e) { }
   var ucS = s.uc || {}, srcMode = ucS.src == 'day' ? 'day' : 'period';
   var dayD = ucS.day || ymd(new Date());
   var o = svOpts('uc');
@@ -12833,6 +12845,7 @@ function svInvSub(k) {
   s.inv.sub = (k == 'co' ? 'co' : ''); render()
 }
 function svViewInv(s) {
+  try { setTimeout(svEnsureLoaded, 0) } catch (e) { }
   if ((s.inv || {}).sub == 'co') return svInvTabs(s) + svCoView(s);
   var RG = svInvRange(s), per = RG.month;
   var o = svInvOpts();
@@ -13184,6 +13197,7 @@ function svViewBuyLog(s) {
     '</tbody></table></div></div>'
 }
 function svViewTurn(s) {
+  try { setTimeout(svEnsureLoaded, 0) } catch (e) { }
   var o = s.turn || {}; o.from = o.from || svRange('q').from; o.to = o.to || svRange('q').to;
   var c = svCfg().turn, T = svTurn(o);
   var shown = svCap(T.rows);
