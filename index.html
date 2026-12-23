@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="vbcf4bfecc9";
+var BUILD="v25a3b94e56";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -10861,6 +10861,7 @@ function bkrCkCard() {
       '<td dir="ltr">' + esc((r.a || {}).date || '') + '</td><td class="n">' + (r.a ? f2(r.a.amt) : '<span class="mut">—</span>') + '</td>' +
       '<td dir="ltr">' + esc((r.b || {}).date || '') + '</td><td class="n">' + (r.b ? f2(r.b.amt) : '<span class="mut">—</span>') + '</td>' +
       '<td class="n b">' + (r.diff != null ? f2(r.diff) : '<span class="mut">—</span>') + '</td>' +
+      '<td class="c">' + (r.st == 'match' ? '<span class="tag t-ok">مطابق</span>' : '<span class="tag t-bad">غير مطابق</span>') + '</td>' +
       '<td>' + st(r) + '</td></tr>'
   }).join('');
   return '<div class="card"><div class="hd">الفرق من الشيكات — برقم الشيك</div>' +
@@ -10871,10 +10872,82 @@ function bkrCkCard() {
     '<span class="tag ' + (C.nOnlyB ? 't-warn' : 't-mut') + '">في ' + esc(fb) + ' بس: ' + C.nOnlyB + '</span>' +
     '<span class="mut" style="font-size:12px">إجمالي أرقام الشيكات: ' + C.n + '</span></div>' +
     '<div class="sc"><table class="spt sptw"><thead><tr><th class="c">رقم الشيك</th><th class="c">تاريخ ' + esc(fa) + '</th><th class="n">مبلغ ' + esc(fa) + '</th>' +
-    '<th class="c">تاريخ ' + esc(fb) + '</th><th class="n">مبلغ ' + esc(fb) + '</th><th class="n">الفرق</th><th>الحالة</th></tr></thead><tbody>' +
+    '<th class="c">تاريخ ' + esc(fb) + '</th><th class="n">مبلغ ' + esc(fb) + '</th><th class="n">الفرق</th><th class="c">مطابق؟</th><th>الحالة</th></tr></thead><tbody>' +
     rows + '</tbody></table></div>' +
     (C.rows.length > 300 ? '<div class="hint">بيتعرض أول 300 شيك من ' + C.rows.length + ' — التصدير فيه الكل.</div>' : '') +
     '<div class="hint">الفرق = مبلغ الشيك في ' + esc(fa) + ' − مبلغه في ' + esc(fb) + '. الشيك اللي في ملف واحد بس معناه إنه لسه ما اتحصلش أو ما اتسجلش في التاني.</div></div>'
+}
+/* رقم الباتش/التسوية لحركة فيزا */
+function bkrVisaBatch(r) {
+  var t = String((r && r.ref) || '') + ' ' + String((r && r.desc) || '');
+  var m = t.match(/(?:batch|باتش|دفعه|دفعة|تسويه|تسوية)\D{0,6}(\d{2,12})/i);
+  if (m) return m[1];
+  var ref = String((r && r.ref) || '').trim();
+  return /^\d{3,}$/.test(ref) ? ref : ''
+}
+/* البنك مقابل الفيزا — تجميع يوم بيوم من حركات الفيزا في الملفين */
+function bkrVisaDays() {
+  var s = bkrS(), A1 = (s.a && s.a.list) || [], B1 = (s.b && s.b.list) || [];
+  var isV = function (r) { try { return ckCatGuess(r) == 'visa' } catch (e) { return false } };
+  var map = {};
+  var add = function (r, side) {
+    if (!isV(r)) return;
+    var d = String(r.date || '');
+    var e = map[d] = map[d] || { day: d, aN: 0, aT: 0, bN: 0, bT: 0, batch: {} };
+    if (side == 'a') { e.aN++; e.aT = r2(e.aT + r.amt) } else { e.bN++; e.bT = r2(e.bT + r.amt) }
+    var bt = bkrVisaBatch(r); if (bt) e.batch[bt] = 1
+  };
+  A1.forEach(function (r) { add(r, 'a') });
+  B1.forEach(function (r) { add(r, 'b') });
+  var rows = Object.keys(map).sort().reverse().map(function (d) {
+    var e = map[d];
+    e.diff = r2(e.aT - e.bT);
+    e.st = (e.aN && e.bN) ? (Math.abs(e.diff) <= 0.02 ? 'match' : 'diff') : (e.aN ? 'onlyA' : 'onlyB');
+    e.batchTxt = Object.keys(e.batch).join(' · ');
+    return e
+  });
+  var sum = function (f) { return r2(rows.reduce(function (x, r) { return x + (f(r) || 0) }, 0)) };
+  return {
+    rows: rows, sumA: sum(function (r) { return r.aT }), sumB: sum(function (r) { return r.bT }),
+    sumDiff: sum(function (r) { return r.diff }),
+    nMatch: rows.filter(function (r) { return r.st == 'match' }).length,
+    nDiff: rows.filter(function (r) { return r.st == 'diff' }).length,
+    nOnlyA: rows.filter(function (r) { return r.st == 'onlyA' }).length,
+    nOnlyB: rows.filter(function (r) { return r.st == 'onlyB' }).length
+  }
+}
+/* كارت الفيزا جوه تاب المعاملات */
+function bkrVisaCard() {
+  var s = bkrS(), V = bkrVisaDays(), fa = s.fA || 'بنك', fb = s.fB || 'ترو';
+  if (!V.rows.length) return '<div class="card"><div class="hd">البنك مقابل الفيزا — يوم بيوم</div>' +
+    '<div class="hint">مفيش حركات فيزا/بطاقات اتقرت من الملفين. الفيزا بتتعرف من البيان أو المرجع (فيزا، بطاقة، POS، ماكينة، batch، باتش، تسوية).</div></div>';
+  var stTxt = function (r) {
+    if (r.st == 'match') return '<span class="tag t-ok">مطابق</span>';
+    if (r.st == 'diff') return '<span class="tag t-bad">غير مطابق</span>';
+    if (r.st == 'onlyA') return '<span class="tag t-warn">في ' + esc(fa) + ' بس</span>';
+    return '<span class="tag t-warn">في ' + esc(fb) + ' بس</span>'
+  };
+  var tr = V.rows.slice(0, 200).map(function (r) {
+    return '<tr><td dir="ltr" class="c">' + esc(r.day) + '</td>' +
+      '<td class="n">' + r.aN + '</td><td class="n">' + f2(r.aT) + '</td>' +
+      '<td class="n">' + r.bN + '</td><td class="n">' + f2(r.bT) + '</td>' +
+      '<td class="n b" style="color:' + (Math.abs(r.diff) > 0.02 ? '#b91c1c' : '#1d7a46') + '">' + f2(r.diff) + '</td>' +
+      '<td dir="ltr" class="c mut" style="font-size:11px">' + esc(r.batchTxt || '—') + '</td>' +
+      '<td class="c">' + stTxt(r) + '</td></tr>'
+  }).join('');
+  return '<div class="card"><div class="hd">البنك مقابل الفيزا — يوم بيوم</div>' +
+    '<div class="row" style="gap:8px;flex-wrap:wrap">' +
+    '<span class="tag t-ok">أيام مطابقة: ' + V.nMatch + '</span>' +
+    '<span class="tag ' + (V.nDiff ? 't-bad' : 't-mut') + '">أيام بفرق: ' + V.nDiff + '</span>' +
+    '<span class="tag ' + (V.nOnlyA ? 't-warn' : 't-mut') + '">في ' + esc(fa) + ' بس: ' + V.nOnlyA + '</span>' +
+    '<span class="tag ' + (V.nOnlyB ? 't-warn' : 't-mut') + '">في ' + esc(fb) + ' بس: ' + V.nOnlyB + '</span>' +
+    '<span class="mut" style="font-size:12px">إجمالي ' + esc(fa) + ' <b dir="ltr">' + f2(V.sumA) + '</b> · ' + esc(fb) + ' <b dir="ltr">' + f2(V.sumB) + '</b> · الفرق <b dir="ltr">' + f2(V.sumDiff) + '</b></span></div>' +
+    '<div class="sc"><table class="spt sptw"><thead><tr><th class="c">اليوم</th>' +
+    '<th class="n">حركات ' + esc(fa) + '</th><th class="n">إجمالي ' + esc(fa) + '</th>' +
+    '<th class="n">حركات ' + esc(fb) + '</th><th class="n">إجمالي ' + esc(fb) + '</th>' +
+    '<th class="n">الفرق</th><th class="c">الباتش</th><th class="c">الحالة</th></tr></thead><tbody>' + tr + '</tbody></table></div>' +
+    (V.rows.length > 200 ? '<div class="hint">بيتعرض أول 200 يوم من ' + V.rows.length + '.</div>' : '') +
+    '<div class="hint">الفرق = إجمالي فيزا ' + esc(fa) + ' − إجمالي فيزا ' + esc(fb) + ' في نفس اليوم. اليوم اللي فيه طرف واحد بس (البنك من غير ترو أو العكس) بيتعلّم صريح «في … بس» والفرق بيبقى إجمالي الطرف الموجود — يعني مش صفر ومش مطابقة.</div></div>'
 }
 /* تاب المعاملات: كل حركة من الملفين في جدول واحد — مدين قصاد دائن والفرق */
 function bkrTxBody() {
@@ -10921,6 +10994,7 @@ function bkrTxBody() {
     kpi('بنك مدين', rep.sumDrA) + kpi('ترو دائن', rep.sumCrB) + kpi('الفرق (مدين بنك − دائن ترو)', k2, Math.abs(k2) > 0.02) +
     '</div>' +
     '<div class="hint">الاتجاه المطلوب في المطابقة: اللي بيتسحب من البنك (مدين) قصاد اللي في ترو (دائن)، واللي بيتحط في البنك (دائن) قصاد اللي في ترو (مدين). الفرق في كل صف بيتحسب على المبلغ بعد المطابقة، والسالب معناه إن مبلغ ترو أكبر من مبلغ البنك.</div></div>' +
+    bkrVisaCard() +
     '<div class="card"><div class="hd">كل المعاملات (' + rows.length + ')</div>' +
     '<div class="sc"><table class="spt sptw"><thead><tr>' +
     '<th class="c">التاريخ</th><th>البيان</th><th class="c">رقم الشيك/المرجع</th>' +
@@ -12361,10 +12435,11 @@ function svAdjRowId(key, sup) { return String(key || '') + '|' + String(sup || '
 function svAdjLogged(key, sup, d) { return (svAdjDayLog(d).r || {})[svAdjRowId(key, sup)] || null }
 function svAdjPostedOf(d) { return !!svAdjDayLog(d).p }
 function svAdjPosted(scope) { return svAdjPostedOf(svAdjDay(scope)) }
-function svAdjSave(n) {
+function svAdjSave(n, marg) {
   var st = (A.sv = A.sv || {});
-  W('acfg/settings', { buyadj: A.buyadj }, true).then(function () {
-    st.adjMsg = { ok: 1, at: Date.now(), n: spn(n || 0) };
+  W('acfg/settings', { buyadj: A.buyadj, turnCfg: svCfg().turn, buyCfg: svCfg().buy }, true).then(function () {
+    st.adjMsg = { ok: 1, at: Date.now(), n: spn(n || 0), marg: (marg == null ? null : spn(marg)) };
+    if (marg != null) st.marginSaved = { at: Date.now(), v: spn(marg), m: svCfg().buy.marginMode };
     try { render() } catch (e) { }
   }, function (e) {
     var m = String((e && (e.code || e.message)) || e || '');
@@ -12400,7 +12475,18 @@ function svAdjSaveAll() {
     st.adjMsg = { err: 'يوم ' + d + ' مرحّل — التعديل مقفول. لازم تفك الترحيل الأول.' }; render(); return
   }
   var P = svAdjPending();
-  if (!P.length) { st.adjMsg = { err: 'مفيش تعديلات جديدة تتحفظ' }; render(); return }
+  /* النسبة (أو المبلغ) اللي في الخانة فوق بيتحفظ مع نفس الزرار — رابي 23/12 */
+  var mEl = document.getElementById('svMargVal');
+  var mRaw = mEl ? String(mEl.value).trim() : '';
+  var mNew = spn(mRaw);
+  var mCur = spn(svCfg().buy.margin);
+  var margChanged = !!(mEl && mRaw !== '' && isFinite(mNew) && Math.abs(mNew - mCur) > 0.0001);
+  if (mEl && mRaw !== '' && (!isFinite(mNew) || mNew < 0 || mNew > 1000)) {
+    st.adjMsg = { err: 'الرقم اللي في خانة النسبة مش سليم — اكتب نسبة زي 25' }; render(); return
+  }
+  if (!P.length && !margChanged) { st.adjMsg = { err: 'مفيش تعديلات جديدة تتحفظ' }; render(); return }
+  var margTo = margChanged ? mNew : null;
+  if (margChanged) { svCfg().buy.margin = mNew; st.marginDirty = 0; st.marginErr = ''; st.marginVal = null }
   var L = svAdjDayLog(d);
   P.forEach(function (it) {
     if (it.del) { delete L.r[it.id]; return }
@@ -12415,7 +12501,7 @@ function svAdjSaveAll() {
     }
   });
   st.adjMsg = null;
-  svAdjSave(P.length)
+  svAdjSave(P.length, margTo)
 }
 /* سطر حالة التعديل: اتحفظ / فشل / اليوم مرحّل — عشان الحفظ ما يبقاش صامت */
 function svAdjBar() {
@@ -12429,7 +12515,9 @@ function svAdjBar() {
   try { pend = svAdjPending().length } catch (e) { pend = 0 }
   var tag = posted
     ? '<span class="tag t-warn">اليوم <span dir="ltr">' + esc(d) + '</span> مرحّل — التعديل مقفول</span>'
-    : '<span class="tag ' + (n ? 't-ok' : 't-mut') + '">محفوظ في السجل لليوم: <b dir="ltr">' + n + '</b></span>';
+    : (n
+      ? '<span class="tag t-ok">محفوظ في السجل لليوم: <b dir="ltr">' + n + '</b></span>'
+      : '<span class="tag t-mut">مفيش تعديلات أصناف لليوم — النسبة بس اللي بتتحفظ</span>');
   var btn = posted ? '' :
     '<button class="sm' + (pend ? ' pri' : '') + '" onclick="svAdjSaveAll()">حفظ التعديلات' + (pend ? (' (' + pend + ')') : '') + '</button>';
   var hint = posted ? '' :
@@ -12437,7 +12525,13 @@ function svAdjBar() {
       : '<span class="mut" style="font-size:11px">كل التعديلات محفوظة في السجل</span>');
   var line = '';
   if (msg && msg.err) line = '<div class="err show" style="margin-top:6px">' + esc(msg.err) + '</div>';
-  else if (msg && msg.ok) line = '<div class="hint" style="margin-top:4px;color:#1d7a46">اتحفظ <b dir="ltr">' + esc(msg.n || 0) + '</b> تعديل في سجل تعديلات الأسعار ✓ · <span dir="ltr">' + esc(svAdjWhen(msg.at)) + '</span></div>';
+  else if (msg && msg.ok) {
+    var parts = [];
+    if (msg.marg != null) parts.push('اتحفظت النسبة <b dir="ltr">' + esc(f2(msg.marg)) + (svCfg().buy.marginMode == 'amt' ? ' ج' : '%') + '</b>');
+    if (spn(msg.n || 0) > 0) parts.push('اتحفظ <b dir="ltr">' + esc(msg.n) + '</b> تعديل في سجل تعديلات الأسعار');
+    if (!parts.length) parts.push('اتحفظ');
+    line = '<div class="hint" style="margin-top:4px;color:#1d7a46">' + parts.join(' + ') + ' ✓ · <span dir="ltr">' + esc(svAdjWhen(msg.at)) + '</span></div>'
+  }
   return '<div class="card" style="padding:8px 10px"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">' + tag + btn + hint + '</div>' + line + '</div>'
 }
 /* قبل الطباعة/التصدير: أي خانة مفتوحة تتقفل وتتحفظ */
