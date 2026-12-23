@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v2a5714b3e0";
+var BUILD="v8d911ce3f9";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -12137,8 +12137,94 @@ function svAdjRowId(key, sup) { return String(key || '') + '|' + String(sup || '
 function svAdjLogged(key, sup, d) { return (svAdjDayLog(d).r || {})[svAdjRowId(key, sup)] || null }
 function svAdjPostedOf(d) { return !!svAdjDayLog(d).p }
 function svAdjPosted(scope) { return svAdjPostedOf(svAdjDay(scope)) }
-function svAdjSave() {
-  W('acfg/settings', { buyadj: A.buyadj }, true).then(null, function () { toast('تعذّر حفظ سجل التعديلات') })
+function svAdjSave(n) {
+  var st = (A.sv = A.sv || {});
+  W('acfg/settings', { buyadj: A.buyadj }, true).then(function () {
+    st.adjMsg = { ok: 1, at: Date.now(), n: spn(n || 0) };
+    try { render() } catch (e) { }
+  }, function (e) {
+    var m = String((e && (e.code || e.message)) || e || '');
+    st.adjMsg = { err: /permission|insufficient/i.test(m) ? 'الصلاحية مش بتسمح بحفظ تعديل الأسعار (permission-denied)' : ('تعذّر حفظ سجل التعديلات' + (m ? (' — ' + m) : '')) };
+    toast('تعذّر حفظ سجل التعديلات');
+    try { render() } catch (e2) { }
+  })
+}
+/* التعديلات اللي لسه ما اترحلتش للسجل (مقارنة بالمسودة اللي على الشاشة) */
+function svAdjPending() {
+  var sc = svAdjScope(), d = svAdjDay(sc), map = svAdjMapOf(sc), L = svAdjDayLog(d).r || {};
+  var out = [], seen = {};
+  Object.keys(map).forEach(function (key) {
+    var e = map[key] || {};
+    if (e.v == null || e.v === '') return;
+    var id = svAdjRowId(key, e.sup || '');
+    seen[id] = 1;
+    var prev = L[id];
+    if (!prev || spn(prev.v) !== spn(e.v) || String(prev.m || '') !== String(e.m || '')) out.push({ key: key, id: id, e: e, prev: prev || null })
+  });
+  Object.keys(L).forEach(function (id) {
+    if (!seen[id]) out.push({ key: String(id).split('|')[0], id: id, del: 1, prev: L[id] })
+  });
+  return out
+}
+/* الزرار: يكتب كل التعديلات مرة واحدة في سجل تعديلات الأسعار ويقول النتيجة صريحة */
+function svAdjSaveAll() {
+  var s = svS(), st = (A.sv = A.sv || {}), d = svAdjDay(svAdjScope());
+  if (typeof canPriceEdit === 'function' && !canPriceEdit()) {
+    st.adjMsg = { err: 'مالكش صلاحية تعديل الأسعار — كلّم صاحب الحساب' }; render(); return
+  }
+  if (svAdjPostedOf(d)) {
+    st.adjMsg = { err: 'يوم ' + d + ' مرحّل — التعديل مقفول. لازم تفك الترحيل الأول.' }; render(); return
+  }
+  var P = svAdjPending();
+  if (!P.length) { st.adjMsg = { err: 'مفيش تعديلات جديدة تتحفظ' }; render(); return }
+  var L = svAdjDayLog(d);
+  P.forEach(function (it) {
+    if (it.del) { delete L.r[it.id]; return }
+    var e = it.e, prev = it.prev;
+    L.r[it.id] = {
+      k: it.key, c: String(e.c || (prev && prev.c) || ''), n: String(e.n || (prev && prev.n) || ''),
+      sup: String(e.sup || (prev && prev.sup) || ''),
+      m0: prev ? prev.m0 : (e.before && e.before.m) || e.m,
+      v0: prev ? prev.v0 : (e.before && e.before.v) || e.v,
+      m: e.m, v: spn(e.v), cost: spn(e.cost != null ? e.cost : (prev && prev.cost) || 0),
+      at: Date.now(), by: String(A.email || A.name || ''), md: (s.buy || {}).mode || 'day'
+    }
+  });
+  st.adjMsg = null;
+  svAdjSave(P.length)
+}
+/* سطر حالة التعديل: اتحفظ / فشل / اليوم مرحّل — عشان الحفظ ما يبقاش صامت */
+function svAdjBar() {
+  var s = svS(), d = svAdjDay(svAdjScope());
+  var posted = false;
+  try { posted = svAdjPostedOf(d) } catch (e) { }
+  var n = 0;
+  try { n = Object.keys((svAdjDayLog(d).r) || {}).length } catch (e) { }
+  var msg = s.adjMsg || null;
+  var pend = 0;
+  try { pend = svAdjPending().length } catch (e) { pend = 0 }
+  var tag = posted
+    ? '<span class="tag t-warn">اليوم <span dir="ltr">' + esc(d) + '</span> مرحّل — التعديل مقفول</span>'
+    : '<span class="tag ' + (n ? 't-ok' : 't-mut') + '">محفوظ في السجل لليوم: <b dir="ltr">' + n + '</b></span>';
+  var btn = posted ? '' :
+    '<button class="sm' + (pend ? ' pri' : '') + '" onclick="svAdjSaveAll()">حفظ التعديلات' + (pend ? (' (' + pend + ')') : '') + '</button>';
+  var hint = posted ? '' :
+    (pend ? '<span class="tag t-warn">لسه مش محفوظ: <b dir="ltr">' + pend + '</b> تعديل</span>'
+      : '<span class="mut" style="font-size:11px">كل التعديلات محفوظة في السجل</span>');
+  var line = '';
+  if (msg && msg.err) line = '<div class="err show" style="margin-top:6px">' + esc(msg.err) + '</div>';
+  else if (msg && msg.ok) line = '<div class="hint" style="margin-top:4px;color:#1d7a46">اتحفظ <b dir="ltr">' + esc(msg.n || 0) + '</b> تعديل في سجل تعديلات الأسعار ✓ · <span dir="ltr">' + esc(svAdjWhen(msg.at)) + '</span></div>';
+  return '<div class="card" style="padding:8px 10px"><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">' + tag + btn + hint + '</div>' + line + '</div>'
+}
+/* قبل الطباعة/التصدير: أي خانة مفتوحة تتقفل وتتحفظ */
+function svCommitEdits() {
+  try {
+    var el = document.activeElement;
+    if (el && el.getAttribute && el.getAttribute('data-k')) {
+      svAdjSet(el.getAttribute('data-k'), 'v', el.value, el.getAttribute('data-sup') || '',
+        { c: el.getAttribute('data-c') || '', n: el.getAttribute('data-n') || '', cost: el.getAttribute('data-cost') })
+    }
+  } catch (e) { }
 }
 /* ---- الإضافة الفعلية: جلسة التقرير ← السجل ← الهامش العام ---- */
 function svAdjOf(key, scope, sup) {
@@ -12158,9 +12244,16 @@ function svAdjTxt(a) { return a.m == 'amt' ? ('+' + f2(a.v)) : (f2(a.v) + '%') }
 /* ---- تعديل / رجوع ---- */
 function svAdjSet(key, k, v, sup, meta) {
   if (!key) return;
-  if (typeof canPriceEdit === 'function' && !canPriceEdit()) { toast('مالكش صلاحية تعديل الأسعار — كلّم صاحب الحساب'); return }
+  var s0 = (A.sv = A.sv || {});
+  if (typeof canPriceEdit === 'function' && !canPriceEdit()) {
+    s0.adjMsg = { err: 'مالكش صلاحية تعديل الأسعار — كلّم صاحب الحساب' };
+    toast('مالكش صلاحية تعديل الأسعار — كلّم صاحب الحساب'); try { render() } catch (e) { } return
+  }
   var sc = svAdjScope(), d = svAdjDay(sc);
-  if (svAdjPostedOf(d)) { toast('يوم ' + d + ' مرحّل — التعديل مقفول'); return }
+  if (svAdjPostedOf(d)) {
+    s0.adjMsg = { err: 'يوم ' + d + ' مرحّل — التعديل مقفول. لازم تفك الترحيل الأول.' };
+    toast('يوم ' + d + ' مرحّل — التعديل مقفول'); try { render() } catch (e) { } return
+  }
   meta = meta || {};
   var before = svAdjOf(key, sc, sup);
   var m = svAdjMap();
@@ -12170,25 +12263,22 @@ function svAdjSet(key, k, v, sup, meta) {
     if (r[id]) { delete r[id]; svAdjSave() }
   } else {
     m[key] = m[key] || {};
+    /* بنحتفظ ببيانات الصف مع التعديل عشان زرار «حفظ التعديلات» يعرف يكتبه في السجل */
+    m[key].sup = String(sup || m[key].sup || '');
+    m[key].c = String(meta.c || m[key].c || '');
+    m[key].n = String(meta.n || m[key].n || '');
+    m[key].cost = spn(meta.cost != null ? meta.cost : (m[key].cost || 0));
+    m[key].before = m[key].before || { m: before.m, v: before.v };
     if (k == 'm') m[key].m = (v == 'amt' ? 'amt' : 'pct');
     else {
       var t = String(v == null ? '' : v).trim();
-      if (t === '') { delete m[key]; var rr = svAdjDayLog(d).r, i2 = svAdjRowId(key, sup); if (rr[i2]) { delete rr[i2]; svAdjSave() } render(); return }
+      if (t === '') { delete m[key]; s0.adjMsg = null; render(); return }
       if (!m[key].m) m[key].m = svMargin().mode;
       m[key].v = spn(t)
     }
-    /* تسجيل في سجل اليوم */
-    var L = svAdjDayLog(d), id2 = svAdjRowId(key, sup), prev = L.r[id2];
-    L.r[id2] = {
-      k: key, c: String(meta.c || (prev && prev.c) || ''), n: String(meta.n || (prev && prev.n) || ''),
-      sup: String(sup || (prev && prev.sup) || ''),
-      m0: prev ? prev.m0 : before.m, v0: prev ? prev.v0 : before.v,
-      m: m[key].m, v: spn(m[key].v),
-      cost: spn(meta.cost != null ? meta.cost : (prev && prev.cost) || 0),
-      at: Date.now(), by: String(A.email || A.name || ''), md: (svS().buy || {}).mode || 'day'
-    };
-    svAdjSave()
   }
+  /* التعديل بيتحفظ بالزرار: «حفظ التعديلات» — مش مع كل خروج من الخانة */
+  s0.adjMsg = null;
   render()
 }
 function svAdjFrom(el, k, v) {
@@ -12356,16 +12446,19 @@ function svBuyReportHTML(R) {
     sigTable({ sig: {} }, 'المدير') + '</div>'
 }
 function svPrintBuyReport() {
+  svCommitEdits();
   var R = svBuyReport(svS().buy || {});
   doPrintSheet(svBuyReportHTML(R))
 }
 function svPdfBuyReport() {
+  svCommitEdits();
   var R = svBuyReport(svS().buy || {});
   var tag = R.mode == 'day' ? (R.day || xlDateTag()) : (R.from || xlDateTag());
   pdfSheetHTML(svBuyReportHTML(R), 'تقرير-مشتريات-' + tag + '.pdf',
     R.mode == 'day' ? ('تقرير مشتريات ' + R.day) : 'تقرير مشتريات')
 }
 function svXlBuyReport() {
+  svCommitEdits();
   var R = svBuyReport(svS().buy || {}), day = R.mode == 'day';
   var head = day
     ? [['تقرير مشتريات يوم', R.day || ''], ['الشركة', coName()],
@@ -13081,7 +13174,7 @@ function svViewBuyRep(s) {
         ' <span class="mut" style="font-size:11px">· بدون صلاحية تعديل الأسعار</span></td>';
     return '<td class="n" style="white-space:nowrap;color:#b45309">' +
       '<input class="spi n"' + at + ' style="width:64px;display:inline-block;padding:2px 4px" dir="ltr" type="number" step="0.01"' +
-      ' value="' + esc(a.v) + '" onchange="svAdjFrom(this,\'v\',this.value)" title="إضافة الصنف — نسبة أو مبلغ">' +
+      ' value="' + esc(a.v) + '" onchange="svAdjFrom(this,\'v\',this.value)" onblur="svAdjFrom(this,\'v\',this.value)" title="إضافة الصنف — نسبة أو مبلغ">' +
       '<button class="sm"' + at + ' style="padding:1px 6px;min-width:0;margin-inline-start:3px' + (a.own ? ';border-color:#b45309' : '') + '"' +
       ' onclick="svAdjFrom(this,\'m\',\'' + (a.m == 'amt' ? 'pct' : 'amt') + '\')" title="بدّل بين النسبة والمبلغ">' + (a.m == 'amt' ? 'ج' : '%') + '</button>' +
       (a.own ? '<button class="sm"' + at + ' style="padding:1px 6px;min-width:0;margin-inline-start:3px"' +
@@ -13103,7 +13196,7 @@ function svViewBuyRep(s) {
           g.rows.map(prowOne).join('')
       }).join('')
     : shown.map(prowOne).join('');
-  return '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between">' +
+  return svAdjBar() + '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between">' +
     '<div><label class="mut" style="display:block;font-size:12px">التقرير</label>' +
     '<select class="spi" onchange="svBuySrcSet(\'mode\',this.value)">' +
     '<option value="day"' + (day ? ' selected' : '') + '>مشتريات يوم (من الفواتير المرفوعة)</option>' +
