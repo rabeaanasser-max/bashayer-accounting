@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v531a67133a";
+var BUILD="vde234af0d4";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -10883,7 +10883,7 @@ async function svLoadMonth(m) {
     try {
       var g = await FS.getDoc(FS.doc(DB, 'acfg/sales_' + names[i]));
       var L = (g && g.exists() && (g.data() || {}).list) || [];
-      if (!L.length && i > 0) break;
+      /* مفيش break عند أول جزء فاضي: لو حصل جزء ناقص في النص، اللي بعده ما يضيعش */
       all = all.concat(L)
     } catch (e) { if (i === 0) { all = all.concat(A.sales[m] || []) } break }
   }
@@ -10891,7 +10891,7 @@ async function svLoadMonth(m) {
   A.salesLoaded[m] = 1;
   return A.sales[m]
 }
-function svSaveMonth(m) {
+async function svSaveMonth(m) {
   A.sales = A.sales || {};
   var list = A.sales[m] || [], parts = [], cur = [], size = 0;
   list.forEach(function (x) {
@@ -10901,13 +10901,24 @@ function svSaveMonth(m) {
   });
   if (cur.length) parts.push(cur);
   if (!parts.length) parts = [[]];
-  var names = svMonthParts(m), jobs = [];
-  parts.forEach(function (pl, i) {
-    jobs.push(W('acfg/sales_' + names[i], { list: pl, part: i + 1, of: parts.length, updatedAt: Date.now(), by: A.uid || '' }))
-  });
-  /* لو كان فيه أجزاء قديمة أكتر، بنفضّي اللي بعدها */
-  if (parts.length < names.length) jobs.push(W('acfg/sales_' + names[parts.length], { list: [], part: parts.length + 1, of: parts.length, updatedAt: Date.now(), by: A.uid || '' }));
-  return Promise.all(jobs)
+  var names = svMonthParts(m);
+  if (parts.length > names.length) throw new Error('البيانات أكبر من المسموح لمستندات الشهر — قسم الشهر على فترات أقصر');
+  /* كتابة جزء ورا جزء (مش كلهم مرة واحدة): لو التاب وقع في النص، الأجزاء اللي اتكتبت بتفضل،
+     والترحيل التاني بيكمّل بدل ما يضيع الشغل كله */
+  for (var i = 0; i < parts.length; i++) {
+    try { toast('بيتحفظ… جزء ' + (i + 1) + ' من ' + parts.length) } catch (e) { }
+    await W('acfg/sales_' + names[i], { list: parts[i], part: i + 1, of: parts.length, updatedAt: Date.now(), by: A.uid || '' })
+  }
+  /* لو كان فيه أجزاء قديمة أكتر من العدد الجديد، بنفضّي اللي بعدها */
+  if (parts.length < names.length) {
+    await W('acfg/sales_' + names[parts.length], { list: [], part: parts.length + 1, of: parts.length, updatedAt: Date.now(), by: A.uid || '' })
+  }
+  /* تحقق إن اللي اتكتب فعلاً موجود: نقرا الجزء الأول ونقارن عدد السجلات */
+  var g = await FS.getDoc(FS.doc(DB, 'acfg/sales_' + names[0]));
+  var got = ((g && g.exists() && (g.data() || {}).list) || []).length;
+  var want = (parts[0] || []).length;
+  if (got !== want) throw new Error('الحفظ ما اتأكدش (' + got + '/' + want + ') — جرّب «ترحيل» تاني');
+  return true
 }
 async function svLoadAll() {
   var ms = {};
@@ -11215,7 +11226,11 @@ function svPost() {
     if (dup) msg += ' · اتخطى ' + dup + ' مكرر';
     if (skip) msg += ' · اتخطى ' + skip + ' بدون بنود';
     toast(msg); render()
-  }, function () { toast('تعذّر الحفظ — جرّب تاني') })
+  }, function (e) {
+    /* فشل الحفظ: البنود تفضل في الشاشة عشان يضغط «ترحيل» تاني — مش بنمسح المعاينة */
+    toast('الحفظ ما كمّلش — البنود لسه في الشاشة، اضغط «ترحيل» تاني. ' + ((e && e.message) ? e.message : 'غالبًا النت قطع في النص'));
+    render()
+  })
 }
 /* ---------- فهرس الشراء (نفس مصدر المطالبة) ---------- */
 function _svPurchIdx(o) {
@@ -12077,9 +12092,14 @@ function svFilters(o, withItem) {
   var it = '';
   if (withItem) {
     var idx = svAllIdx(), opts = Object.keys(idx).map(function (k) { return idx[k] }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar') });
+    /* القايمة بتتحدد بأول 300 صنف + الصنف المختار — قايمة فيها 13 ألف اختيار بتبطّأ الشاشة وبتوقّع التاب */
+    var sel = o.item ? opts.filter(function (e) { return e.key == o.item }) : [];
+    var shownOpts = svCapList(opts);
+    if (sel.length && !shownOpts.some(function (e) { return e.key == o.item })) shownOpts = sel.concat(shownOpts);
     it = '<div style="flex:1 1 230px"><label class="mut" style="display:block;font-size:12px">الصنف</label>' +
       '<select class="spi" style="width:100%" onchange="svFilter(\'item\',this.value)"><option value="">كل الأصناف</option>' +
-      opts.map(function (e) { return '<option value="' + esc(e.key) + '"' + (o.item == e.key ? ' selected' : '') + '>' + esc(e.name || svKeyLabel(e.key)) + (e.code ? ' · ' + esc(e.code) : '') + '</option>' }).join('') + '</select></div>'
+      shownOpts.map(function (e) { return '<option value="' + esc(e.key) + '"' + (o.item == e.key ? ' selected' : '') + '>' + esc(e.name || svKeyLabel(e.key)) + (e.code ? ' · ' + esc(e.code) : '') + '</option>' }).join('') + '</select>' +
+      (opts.length > shownOpts.length ? '<div class="mut" style="font-size:11px">بيتعرض أول ' + shownOpts.length + ' من ' + opts.length + ' صنف في القايمة — الفلتر نفسه بيمشي على الكل.</div>' : '') + '</div>'
   }
   return '<div class="card"><div class="row" style="flex-wrap:wrap;gap:8px;align-items:flex-end">' +
     '<div><label class="mut" style="display:block;font-size:12px">من</label><input class="spi" type="date" style="width:135px" value="' + esc(o.from || '') + '" onchange="svFilter(\'from\',this.value)"></div>' +
@@ -12187,19 +12207,27 @@ function svViewUp(s) {
 }
 function svViewUc(s) {
   var o = svOpts('uc'), R = svUnderCost(o);
-  var rows = R.rows.map(function (r) {
+  var shownUc = svCapList(R.rows), shownUn = svCapList(R.unsure);
+  var rows = shownUc.map(function (r) {
     return '<tr><td class="c" dir="ltr">' + esc(r.date) + '</td><td>' + esc(r.n) + '</td><td dir="ltr" class="c">' + esc(r.c || '') + '</td>' +
       '<td class="n">' + f2(r.q) + '</td><td class="n">' + f2(r.p) + '</td><td class="n">' + f2(r.cost) + '</td>' +
       '<td class="n">' + f2(r.diff) + '</td><td class="n b" style="color:#b91c1c">' + f2(r.loss) + '</td></tr>'
   }).join('');
   var idxAll = svAllIdx(), allOpts = Object.keys(idxAll).map(function (k) { return idxAll[k] }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar') }).slice(0, 500);
-  var un = R.unsure.map(function (u) {
+  var un = shownUn.map(function (u) {
     return '<tr><td>' + esc(u.n) + '</td><td dir="ltr" class="c">' + esc(u.c || '') + '</td><td class="n">' + f2(u.q) + '</td><td class="n">' + f2(u.p) + '</td>' +
       '<td class="mut" style="font-size:11px">' + esc(u.why) + '</td>' +
       '<td><select class="spi" style="width:200px" onchange="svMapSet(\'' + esc(u.key || '') + '\',this.value)"><option value="">اختار الصنف الصح</option>' +
       allOpts.map(function (e) { return '<option value="' + esc(e.key) + '">' + esc(e.name || svKeyLabel(e.key)) + (e.code ? ' · ' + esc(e.code) : '') + '</option>' }).join('') + '</select></td></tr>'
   }).join('');
-  return svFilters(o, true) +
+  var purN = 0;
+  try { purN = Object.keys(svAllIdx()).length } catch (e) { purN = 0 }
+  var why = (purN && R.unsure.length)
+    ? '<div class="card warnc"><div><b>' + R.unsure.length + ' بند مش متطابق مع فواتير الشراء.</b> ' +
+      'فواتير الشراء المحمّلة فيها ' + purN + ' صنف، بس الأكواد/الأسماء اللي جاية من ملف المبيعات مش مطابقة. ' +
+      'الأكواد المقنّعة (زي <span dir="ltr">*****42104896</span>) بتتطابق بالاسم؛ لو الاسم مختلف شوية، اختار الصنف الصح من عمود «تأكيد الصنف» مرة واحدة ويفضل محفوظ.</div></div>'
+    : '';
+  return svNoPurBanner() + why + svFilters(o, true) +
     '<div class="card"><div class="row" style="justify-content:flex-end;gap:6px">' +
     '<button class="sm" onclick="svXlUc()">Excel</button>' +
     '<button class="sm" onclick="svPdfUc()">PDF</button>' +
@@ -12211,10 +12239,10 @@ function svViewUc(s) {
     '<div class="kpi"><div class="kpi-l">بنود غير مؤكدة</div><div class="kpi-v">' + R.unsure.length + '</div></div></div>' +
     '<div class="card"><div class="hd">بنود اتباعت بأقل من التكلفة (مرتبة بالأكبر خسارة)</div>' +
     '<div class="sc"><table class="spt sptw"><thead><tr><th class="c">التاريخ</th><th>الصنف</th><th class="c">الكود</th><th class="n">الكمية</th><th class="n">سعر البيع</th><th class="n">التكلفة</th><th class="n">الفرق</th><th class="n">الخسارة</th></tr></thead><tbody>' +
-    (rows || '<tr><td colspan="8" class="mut">مفيش بنود تحت التكلفة في الفترة دي.</td></tr>') + '</tbody></table></div></div>' +
+    (rows || '<tr><td colspan="8" class="mut">مفيش بنود تحت التكلفة في الفترة دي.</td></tr>') + '</tbody></table></div>' + svCapNote(shownUc.length, R.rows.length) + '</div>' +
     (R.unsure.length ? '<div class="card"><div class="hd">غير مؤكد (' + R.unsure.length + ') — محتاج تأكيد الصنف</div>' +
       '<div class="hint">البنود دي مش داخلة في حساب الخسارة لحد ما تأكد الصنف بتاعها.</div>' +
-      '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف في المبيعات</th><th class="c">الكود</th><th class="n">الكمية</th><th class="n">سعر البيع</th><th>السبب</th><th>تأكيد الصنف</th></tr></thead><tbody>' + un + '</tbody></table></div></div>' : '')
+      '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف في المبيعات</th><th class="c">الكود</th><th class="n">الكمية</th><th class="n">سعر البيع</th><th>السبب</th><th>تأكيد الصنف</th></tr></thead><tbody>' + un + '</tbody></table></div>' + svCapNote(shownUn.length, R.unsure.length) + '</div>' : '')
 }
 function svMapSet(from, to) {
   if (!from || !to) { toast('اختار الصنف الصح'); return }
@@ -12255,13 +12283,14 @@ function svViewInv(s) {
       pr + '</tbody></table></div></div>'
   }
   var unsure = (cnt && cnt.unsure) || [];
-  var un = unsure.map(function (u, i) {
+  var un = svCapList(unsure).map(function (u, i) {
     return '<tr><td>' + esc(u.n || '') + '</td><td dir="ltr" class="c">' + esc(u.c || '') + '</td><td class="n">' + f2(u.q) + '</td>' +
       '<td class="mut" style="font-size:11px">' + esc(u.why || '') + '</td>' +
       '<td><select class="spi" style="width:210px" onchange="svCntFix(\'' + esc(cnt.id) + '\',' + i + ',this.value)"><option value="">اختار الصنف الصح</option>' +
       allOpts.map(function (e) { return '<option value="' + esc(e.key) + '">' + esc(e.name || svKeyLabel(e.key)) + (e.code ? ' · ' + esc(e.code) : '') + '</option>' }).join('') + '</select></td></tr>'
   }).join('');
-  var rows = R.rows.map(function (e) {
+  var shownInv = svCapList(R.rows);
+  var rows = shownInv.map(function (e) {
     var dif = e.diff != null ? (e.diff < -0.004 ? '<span style="color:#b91c1c">' + f2(e.diff) + '</span>' : (e.diff > 0.004 ? '<span style="color:#1d7a46">+' + f2(e.diff) + '</span>' : '0.00')) : '<span class="mut">—</span>';
     var difV = e.diffVal != null ? (e.diffVal < -0.004 ? '<span style="color:#b91c1c">' + f2(e.diffVal) + '</span>' : (e.diffVal > 0.004 ? '<span style="color:#1d7a46">+' + f2(e.diffVal) + '</span>' : '0.00')) : '<span class="mut">—</span>';
     return '<tr><td>' + esc(e.name || svKeyLabel(e.key)) + '</td><td dir="ltr" class="c">' + esc(e.code || '') + '</td>' +
@@ -12275,7 +12304,7 @@ function svViewInv(s) {
     : '';
   var cntTag = '<span class="tag t-ok">أول المدة: ' + (R.openC ? esc(R.openC.date || '') : 'مفيش') + '</span> ' +
     '<span class="tag ' + (R.closeC ? 't-ok' : 't-mut') + '">نهاية المدة: ' + (R.closeC ? esc(R.closeC.date || '') : 'مفيش') + '</span>';
-  return '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end">' +
+  return svNoPurBanner() + '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end">' +
     '<div><label class="mut" style="display:block;font-size:12px">الفترة (شهر)</label>' +
     '<select class="spi" onchange="svS().inv=svS().inv||{};svS().inv.period=this.value;svS().cntOpen=\'\';render()">' + mos + '</select></div>' +
     '<div>' + cntTag + '</div>' +
@@ -12327,6 +12356,17 @@ function svViewInv(s) {
    الحساب والإجماليات والطباعة والتصدير كلهم على كل الأصناف — الحد للعرض بس. */
 var SV_CAP = 250;
 function svCap(rows) { return (A.sv && A.sv.showAll) ? rows : rows.slice(0, SV_CAP) }
+/* نفس الحد لكن لأي قائمة بتترسم كصفوف — عشان جدول فيه 13 ألف صف ما يوقّعش التاب */
+function svCapList(list) { list = list || []; return (A.sv && A.sv.showAll) ? list : list.slice(0, SV_CAP) }
+/* لافتة واضحة لما مفيش فواتير شراء محمّلة: التقارير بتقارن بالمشتريات فبتطلع فاضية */
+function svNoPurBanner() {
+  var n = 0;
+  try { n = Object.keys(svAllIdx()).length } catch (e) { n = 0 }
+  if (n) return '';
+  return '<div class="card warnc"><div><b>مفيش فواتير شراء محمّلة على الجهاز ده.</b> ' +
+    'أندر كوست وجرد الأصناف ومعدل الدوران بيقارنوا المبيعات بفواتير الشراء — من غير فواتير شراء النتيجة تطلع فاضية. ' +
+    'ارفع فواتير الشراء من تاب «رفع الفواتير» الأول، وبعدها ارجع للتاب ده.</div></div>'
+}
 function svShowAll() { A.sv = A.sv || {}; A.sv.showAll = 1; render() }
 function svCapNote(shown, total) {
   if (shown >= total) return '';
@@ -12507,7 +12547,8 @@ function svViewBuyLog(s) {
   var o = s.buy || {};
   if (!o.adjDay) o.adjDay = (o.mode == 'day' ? (o.day || ymd(new Date())) : ymd(new Date()));
   var L = svBuyLog(o.adjDay, o.supLog || '');
-  var rows = L.rows.map(function (r) {
+  var shownLog = svCapList(L.rows);
+  var rows = shownLog.map(function (r) {
     return '<tr><td>' + esc(r.name) +
       (r.under ? ' <span style="color:#b91c1c;font-weight:700;font-size:11px;border:1px solid #b91c1c;border-radius:6px;padding:0 5px">اندر كوست</span>' : '') +
       '</td><td dir="ltr" class="c">' + esc(r.code || '') + '</td>' +
@@ -12554,7 +12595,7 @@ function svViewTurn(s) {
       '<td class="n">' + r.purchases + '</td><td class="c">' + svClsTag(r.cls) + '</td>' +
       '<td class="n">' + f2(r.close) + '</td><td class="n">' + f2(r.value) + '</td></tr>'
   }).join('');
-  return '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between">' +
+  return svNoPurBanner() + '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between">' +
     svRangeBar(o, 'turn') +
     '<div class="row" style="gap:8px;align-items:flex-end">' +
     '<div><label class="mut" style="display:block;font-size:12px">سريع ≥ (مرة/سنة)</label><input class="spi n" style="width:90px" dir="ltr" type="number" step="0.1" value="' + esc(c.fast) + '" onchange="svTurnSet(\'fast\',this.value)"></div>' +
