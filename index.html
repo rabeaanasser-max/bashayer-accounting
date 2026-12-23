@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v8d911ce3f9";
+var BUILD="v818caaf02f";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -12099,6 +12099,29 @@ function svMarginSet(k, v) {
   else c.margin = spn(v);
   svCfgSave(); render()
 }
+/* نسبة الهامش بتتحفظ وهي بيتكتب (بعد وقفة قصيرة) — مش محتاج يخرج من الخانة */
+var SV_MARGIN_T = null;
+function svMarginType(v) {
+  var c = svCfg().buy;
+  c.margin = spn(v);
+  var st = (A.sv = A.sv || {});
+  st.marginPending = 1;
+  try { render() } catch (e) { }
+  if (SV_MARGIN_T) clearTimeout(SV_MARGIN_T);
+  SV_MARGIN_T = setTimeout(function () { svMarginSave() }, 700)
+}
+function svMarginSave() {
+  var st = (A.sv = A.sv || {});
+  st.marginPending = 0;
+  W('acfg/settings', { turnCfg: svCfg().turn, buyCfg: svCfg().buy }, true).then(function () {
+    st.marginSaved = { at: Date.now(), v: svCfg().buy.margin, m: svCfg().buy.marginMode };
+    try { render() } catch (e) { }
+  }, function (e) {
+    var m = String((e && (e.code || e.message)) || e || '');
+    st.marginErr = /permission|insufficient/i.test(m) ? 'الصلاحية مش بتسمح بحفظ الهامش (permission-denied)' : ('تعذّر حفظ نسبة الهامش' + (m ? (' — ' + m) : ''));
+    try { render() } catch (e2) { }
+  })
+}
 function svSalePrice(cost) {
   var m = svMargin();
   return m.mode == 'amt' ? r2(spn(cost) + m.val) : r2(spn(cost) * (1 + m.val / 100))
@@ -13213,7 +13236,14 @@ function svViewBuyRep(s) {
     '<option value="pct"' + (m.mode == 'pct' ? ' selected' : '') + '>نسبة %</option>' +
     '<option value="amt"' + (m.mode == 'amt' ? ' selected' : '') + '>مبلغ ثابت للوحدة</option></select></div>' +
     '<div><label class="mut" style="display:block;font-size:12px">' + (m.mode == 'amt' ? 'المبلغ (ج)' : 'النسبة %') + '</label>' +
-    '<input class="spi n" style="width:100px" dir="ltr" type="number" step="0.01" value="' + esc(m.val) + '" onchange="svMarginSet(\'val\',this.value)"></div>' +
+    '<input class="spi n" style="width:100px" dir="ltr" type="number" step="0.01" value="' + esc(m.val) + '" oninput="svMarginType(this.value)" onchange="svMarginSet(\'val\',this.value)"></div>' +
+    '<div style="align-self:center">' + (function () {
+      var st = svS();
+      if (st.marginPending) return '<span class="tag t-warn">بيتحفظ…</span>';
+      if (st.marginErr) return '<span class="tag t-warn">' + esc(st.marginErr) + '</span>';
+      if (st.marginSaved) return '<span class="tag t-ok">الهامش محفوظ: <b dir="ltr">' + esc(f2(st.marginSaved.v)) + (st.marginSaved.m == 'amt' ? ' ج' : '%') + '</b></span>';
+      return '<span class="mut" style="font-size:11px">الهامش العام محفوظ في إعدادات الشركة</span>'
+    })() + '</div>' +
     (svAdjCount() && !R.posted ? '<button class="sm" onclick="svAdjClear()" title="إضافة كل الأصناف ترجع للهامش العام">رجوع الكل للهامش العام (' + svAdjCount() + ')</button>' : '') +
     (R.posted ? '<span class="mut" style="font-size:12px;align-self:center">يوم مرحّل — التعديل مقفول</span>' : '') +
     '<button class="sm pri" onclick="svPrintBuyReport()">طباعة A4</button>' +
