@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v818caaf02f";
+var BUILD="vbcf4bfecc9";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -10524,7 +10524,7 @@ function printCkOpen(){
    ومطابقة الصفوف بالمبلغ والتاريخ (والمرجع/البيان لو موجود)، والاختلافات بتتصنف:
    فيزا وباتشها / تحويلات / مصاريف وعمولات / غير محدد (ويقدر يغيّرها). */
 function bkrBlank() {
-  return { a: null, b: null, rep: null, errs: [], busy: 0, nameA: '', nameB: '', fA: 'بنك', fB: 'ترو' }
+  return { a: null, b: null, rep: null, errs: [], busy: 0, nameA: '', nameB: '', fA: 'بنك', fB: 'ترو', tab: 'rec' }
 }
 function bkrS() { if (!A.bkr) A.bkr = bkrBlank(); return A.bkr }
 function bkrFile(k) { var s = bkrS(); return s[k] }
@@ -10574,7 +10574,9 @@ function bkrRows(rows, det) {
     var money = deb > 0 || cre > 0;
     if (!money && !desc && !date) continue;
     var rec = { i: i, date: String(date || ''), desc: String(desc || ''), ref: String(ref || ''),
-      debit: r2(deb), credit: r2(cre), amt: r2(deb > 0 ? deb : cre), bad: 0, nodate: 0 };
+      debit: r2(deb), credit: r2(cre), amt: r2(deb > 0 ? deb : cre), bad: 0, nodate: 0,
+      side: (cre > 0 && !(deb > 0)) ? 'cr' : 'dr' };
+    rec.ck = bkrCkNo(rec);
     if (!money) rec.bad = 1;
     if (!rec.date) rec.nodate = 1;
     (rec.bad ? unread : list).push(rec);
@@ -10620,6 +10622,57 @@ function bkrDayGap(d1, d2) {
   if (isNaN(a) || isNaN(b)) return 99;
   return Math.abs(Math.round((a - b) / 86400000));
 }
+/* رقم الشيك: من المرجع أو من البيان («شيك 123456» / «cheque 123456» / رقم طويل في المرجع) */
+function bkrCkNo(r) {
+  var txt = String((r && (r.ref || '')) || '') + ' ' + String((r && (r.desc || '')) || '');
+  var m = txt.match(/(?:شيك|شيكات|cheque|chq|check)\D{0,8}(\d{3,12})/i);
+  if (m) return m[1];
+  var ref = String((r && r.ref) || '').replace(/\D/g, '');
+  if (ref.length >= 5 && ref.length <= 12) return ref;
+  return ''
+}
+/* الاتجاه المطلوب: ترو مدين قصاد بنك دائن (والعكس) */
+function bkrSideOf(r) {
+  if (!r) return '';
+  if (r.side) return r.side;
+  var d = Number(r.debit || 0), c = Number(r.credit || 0);
+  if (c > 0 && !(d > 0)) return 'cr';
+  if (d > 0) return 'dr';
+  return ''
+}
+function bkrCross(a, b) { var sa = bkrSideOf(a), sb = bkrSideOf(b); return !!sa && !!sb && sa !== sb }
+function bkrSideTxt(r) { return bkrSideOf(r) == 'cr' ? 'دائن' : 'مدين' }
+/* جدول الشيكات: كل رقم شيك ظهر في أي من الملفين، بالطرفين والفرق */
+function bkrCheques(A1, B1) {
+  var map = {};
+  var put = function (r, side) {
+    if (!r || !r.ck) return;
+    var e = map[r.ck] = map[r.ck] || { no: r.ck, a: null, b: null };
+    var cur = e[side];
+    /* لو نفس الشيك مكرر في نفس الملف: نجمع المبالغ */
+    if (cur) { cur.amt = r2(cur.amt + r.amt); cur.dup = (cur.dup || 1) + 1 }
+    else e[side] = { date: r.date, desc: r.desc, amt: r.amt, side: r.side }
+  };
+  (A1 || []).forEach(function (r) { put(r, 'a') });
+  (B1 || []).forEach(function (r) { put(r, 'b') });
+  var rows = Object.keys(map).map(function (k) {
+    var e = map[k], a = e.a, b = e.b, diff = null, st = '';
+    if (a && b) { diff = r2(a.amt - b.amt); st = Math.abs(diff) <= 0.02 ? 'match' : 'diff' }
+    else if (a) { st = 'onlyA' }
+    else { st = 'onlyB' }
+    return { no: k, a: a, b: b, diff: diff, st: st };
+  });
+  var sum = function (f) { return r2(rows.reduce(function (x, r) { return x + (f(r) || 0) }, 0)) };
+  return {
+    rows: rows,
+    n: rows.length,
+    nMatch: rows.filter(function (r) { return r.st == 'match' }).length,
+    nDiff: rows.filter(function (r) { return r.st == 'diff' }).length,
+    nOnlyA: rows.filter(function (r) { return r.st == 'onlyA' }).length,
+    nOnlyB: rows.filter(function (r) { return r.st == 'onlyB' }).length,
+    sumDiff: sum(function (r) { return r.st == 'diff' ? r.diff : 0 })
+  }
+}
 /* ---------- المطابقة ---------- */
 function bkrRun() {
   var s = bkrS();
@@ -10644,7 +10697,7 @@ function bkrRun() {
     var rivalA = A1.some(function (a2, i2) { return i2 != i && !usedA[i2] && a2.ref && a2.ref == a.ref });
     var rivalB = B1.some(function (b2, j2) { return j2 != j && b2.ref && b2.ref == a.ref });
     if (rivalA || rivalB) return;
-    usedA[i] = 1; usedB[j] = 1; pairs.push({ a: a, b: B1[j], how: 'ref' })
+    usedA[i] = 1; usedB[j] = 1; pairs.push({ a: a, b: B1[j], how: bkrCross(a, B1[j]) ? 'ref' : 'ref-same' })
   });
   /* ٢) بالمبلغ والتاريخ — المؤكد بس لو الصف كان مرشحه واحد من الأول.
      أي التباس (أكتر من مرشح، أو مرشح مشترك، أو اتضح بعد ما اتقفل صف) بيتعلّم «مرشحة» ومش بيتقفل. */
@@ -10658,11 +10711,12 @@ function bkrRun() {
     if (usedA[i]) return;
     var cs = cands[i].filter(function (j) { return !usedB[j] });
     if (!cs.length) return;
-    if (cs.length === 1 && claim[cs[0]] === 1 && (cands[i] || []).length === 1) {
+    if (cs.length === 1 && claim[cs[0]] === 1 && (cands[i] || []).length === 1 && bkrCross(a, B1[cs[0]])) {
       usedA[i] = 1; usedB[cs[0]] = 1; pairs.push({ a: a, b: B1[cs[0]], how: 'amount' }); return
     }
     var why = cs.length > 1 ? 'أكتر من حركة بنفس المبلغ في البنك'
-      : (claim[cs[0]] > 1 ? 'أكتر من حركة بنفس المبلغ في ترو' : 'المطابقة بالمبلغ بس — محتاجة مراجعة');
+      : (claim[cs[0]] > 1 ? 'أكتر من حركة بنفس المبلغ في ترو'
+        : (!bkrCross(a, B1[cs[0]]) ? ('نفس الاتجاه (' + bkrSideTxt(a) + '/' + bkrSideTxt(B1[cs[0]]) + ') — المطلوب مدين قصاد دائن، راجعها') : 'المطابقة بالمبلغ بس — محتاجة مراجعة'));
     cs.forEach(function (j) { maybe.push({ a: a, b: B1[j], why: why }); maybeB[j] = 1 });
     usedA[i] = 2
   });
@@ -10670,6 +10724,11 @@ function bkrRun() {
   var onlyB = B1.filter(function (b, j) { return !usedB[j] && !maybeB[j] });
   var sum = function (arr) { return r2((arr || []).reduce(function (x, r) { return x + r.amt }, 0)) };
   s.rep = { pairs: pairs, maybe: maybe, onlyA: onlyA, onlyB: onlyB,
+    cheques: bkrCheques(A1, B1),
+    sumDrA: r2(A1.filter(function (r) { return r.side == 'dr' }).reduce(function (x, r) { return x + r.amt }, 0)),
+    sumCrA: r2(A1.filter(function (r) { return r.side == 'cr' }).reduce(function (x, r) { return x + r.amt }, 0)),
+    sumDrB: r2(B1.filter(function (r) { return r.side == 'dr' }).reduce(function (x, r) { return x + r.amt }, 0)),
+    sumCrB: r2(B1.filter(function (r) { return r.side == 'cr' }).reduce(function (x, r) { return x + r.amt }, 0)),
     sumA: sum(A1), sumB: sum(B1), sumMatch: sum(pairs.map(function (p) { return p.a })),
     sumMaybe: sum(maybe.map(function (m) { return m.a })),
     sumOnlyA: sum(onlyA), sumOnlyB: sum(onlyB) };
@@ -10729,6 +10788,7 @@ function bkrView() {
       upCellS('حركات ' + fa, (s.a.list || []).length + ' · ' + f2(rep.sumA)) +
       upCellS('حركات ' + fb, (s.b.list || []).length + ' · ' + f2(rep.sumB)) +
       upCellS('مطابقة مؤكدة', rep.pairs.length + ' · ' + f2(rep.sumMatch), 1) +
+      (rep.pairs.filter(function (p) { return p.how == 'ref-same' }).length ? upCellS('مطابقة بالمرجع — نفس الاتجاه', rep.pairs.filter(function (p) { return p.how == 'ref-same' }).length + ' · ' + f2(rep.pairs.filter(function (p) { return p.how == 'ref-same' }).reduce(function (x, p) { return x + p.a.amt }, 0)), 3) : '') +
       upCellS('مطابقة مرشحة — مراجعة', rep.maybe.length + ' · ' + f2(rep.sumMaybe), rep.maybe.length ? 3 : 0) +
       upCellS('في ' + fa + ' بس', rep.onlyA.length + ' · ' + f2(rep.sumOnlyA), rep.onlyA.length ? 3 : 0) +
       upCellS('في ' + fb + ' بس', rep.onlyB.length + ' · ' + f2(rep.sumOnlyB), rep.onlyB.length ? 3 : 0) +
@@ -10736,6 +10796,7 @@ function bkrView() {
       '<div class="upgrid" style="margin-top:6px">' + CK_CATS.map(function (c) {
         return upCellS(c[1], SM[c[0]].n + ' · ' + f2(SM[c[0]].t), c[0] == 'other' && SM.other.n ? 3 : 0)
       }).join('') + '</div></div>';
+    body += bkrCkCard();
     if (rep.maybe.length) {
       body += '<div class="card warnc"><div class="hd">مطابقة مرشحة — محتاجة مراجعة (' + rep.maybe.length + ')</div>' +
         '<div class="sc"><table class="spt"><thead><tr><th>تاريخ ' + esc(fa) + '</th><th>بيان ' + esc(fa) + '</th>' +
@@ -10770,9 +10831,105 @@ function bkrView() {
         '</tbody></table></div><div class="hint">الصفوف دي المبلغ فيها مش مقروء (أو الصف مفيهوش رقم) — سيبناها بره المطابقة بدل ما نخمّن.</div></div>';
     }
   }
+  var tb = function (k, l) { return '<button class="sm' + (s.tab == k ? ' pri' : '') + '" onclick="bkrTab(\'' + k + '\')">' + l + '</button>' };
+  var tabs = tb('rec', 'المطابقة') + tb('tx', 'المعاملات');
   return '<div class="shell" style="display:block"><main class="main">' +
-    '<div class="bar"><div class="ttl">مطابقة كشف البنك مع كشف ترو</div></div>' +
-    upload + (s.a ? f('a') : '') + (s.b ? f('b') : '') + body + '</main></div>'
+    '<div class="bar"><div class="ttl">مطابقة كشف البنك مع كشف ترو</div><div class="acts">' + tabs + '</div></div>' +
+    upload + (s.a ? f('a') : '') + (s.b ? f('b') : '') +
+    (rep && s.tab == 'tx' ? bkrTxBody() : body) + '</main></div>'
+}
+function bkrTab(k) { bkrS().tab = (k == 'tx' ? 'tx' : 'rec'); render() }
+/* جدول الفرق من الشيكات — برقم كل شيك */
+function bkrCkCard() {
+  var s = bkrS(), rep = s.rep;
+  if (!rep || !rep.cheques) return '';
+  var C = rep.cheques, fa = s.fA || 'بنك', fb = s.fB || 'ترو';
+  if (!C.n) return '<div class="card"><div class="hd">الفرق من الشيكات</div>' +
+    '<div class="hint">مفيش أرقام شيكات اتقرت من الملفين — رقم الشيك بيتقرا من عمود المرجع أو من البيان («شيك 123456»). لو العمود مش متقرأ صح، ظبّطه من «المرجع/المستند» فوق.</div></div>';
+  var st = function (r) {
+    if (r.st == 'match') return '<span class="tag t-ok">مطابق</span>';
+    if (r.st == 'diff') return '<span class="tag t-bad">فرق مبلغ</span>';
+    if (r.st == 'onlyA') return '<span class="tag t-warn">في ' + esc(fa) + ' بس</span>';
+    return '<span class="tag t-warn">في ' + esc(fb) + ' بس</span>'
+  };
+  var rows = C.rows.slice().sort(function (a, b) {
+    var ra = (a.st == 'match' ? 2 : 1), rb = (b.st == 'match' ? 2 : 1);
+    if (ra != rb) return ra - rb;
+    return Math.abs(b.diff || 0) - Math.abs(a.diff || 0)
+  }).slice(0, 300).map(function (r) {
+    return '<tr><td dir="ltr" class="b">' + esc(r.no) + '</td>' +
+      '<td dir="ltr">' + esc((r.a || {}).date || '') + '</td><td class="n">' + (r.a ? f2(r.a.amt) : '<span class="mut">—</span>') + '</td>' +
+      '<td dir="ltr">' + esc((r.b || {}).date || '') + '</td><td class="n">' + (r.b ? f2(r.b.amt) : '<span class="mut">—</span>') + '</td>' +
+      '<td class="n b">' + (r.diff != null ? f2(r.diff) : '<span class="mut">—</span>') + '</td>' +
+      '<td>' + st(r) + '</td></tr>'
+  }).join('');
+  return '<div class="card"><div class="hd">الفرق من الشيكات — برقم الشيك</div>' +
+    '<div class="row" style="gap:8px;flex-wrap:wrap">' +
+    '<span class="tag t-ok">شيكات مطابقة: ' + C.nMatch + '</span>' +
+    '<span class="tag ' + (C.nDiff ? 't-bad' : 't-mut') + '">فرق مبلغ: ' + C.nDiff + ' · ' + f2(Math.abs(C.sumDiff)) + '</span>' +
+    '<span class="tag ' + (C.nOnlyA ? 't-warn' : 't-mut') + '">في ' + esc(fa) + ' بس: ' + C.nOnlyA + '</span>' +
+    '<span class="tag ' + (C.nOnlyB ? 't-warn' : 't-mut') + '">في ' + esc(fb) + ' بس: ' + C.nOnlyB + '</span>' +
+    '<span class="mut" style="font-size:12px">إجمالي أرقام الشيكات: ' + C.n + '</span></div>' +
+    '<div class="sc"><table class="spt sptw"><thead><tr><th class="c">رقم الشيك</th><th class="c">تاريخ ' + esc(fa) + '</th><th class="n">مبلغ ' + esc(fa) + '</th>' +
+    '<th class="c">تاريخ ' + esc(fb) + '</th><th class="n">مبلغ ' + esc(fb) + '</th><th class="n">الفرق</th><th>الحالة</th></tr></thead><tbody>' +
+    rows + '</tbody></table></div>' +
+    (C.rows.length > 300 ? '<div class="hint">بيتعرض أول 300 شيك من ' + C.rows.length + ' — التصدير فيه الكل.</div>' : '') +
+    '<div class="hint">الفرق = مبلغ الشيك في ' + esc(fa) + ' − مبلغه في ' + esc(fb) + '. الشيك اللي في ملف واحد بس معناه إنه لسه ما اتحصلش أو ما اتسجلش في التاني.</div></div>'
+}
+/* تاب المعاملات: كل حركة من الملفين في جدول واحد — مدين قصاد دائن والفرق */
+function bkrTxBody() {
+  var s = bkrS(), rep = s.rep;
+  if (!rep) return '<div class="card"><div class="hint">ارفع الشيتين واعمل المطابقة الأول.</div></div>';
+  var fa = s.fA || 'بنك', fb = s.fB || 'ترو';
+  var rows = [];
+  var push = function (a, b, how, diff) { rows.push({ a: a, b: b, how: how, diff: diff }) };
+  rep.pairs.forEach(function (p) { push(p.a, p.b, p.how == 'ref-same' ? 'مطابقة بالمرجع — نفس الاتجاه' : 'مطابقة مؤكدة', r2(p.a.amt - p.b.amt)) });
+  rep.maybe.forEach(function (m) { push(m.a, m.b, m.why, r2(m.a.amt - m.b.amt)) });
+  rep.onlyA.forEach(function (a) { push(a, null, 'في ' + fa + ' بس', a.amt) });
+  rep.onlyB.forEach(function (b) { push(null, b, 'في ' + fb + ' بس', -b.amt) });
+  rows.sort(function (x, y) {
+    var dx = (x.a || x.b || {}).date || '', dy = (y.a || y.b || {}).date || '';
+    return String(dx) < String(dy) ? 1 : (String(dx) > String(dy) ? -1 : 0)
+  });
+  var cap = 400, shown = rows.slice(0, cap);
+  var tr = shown.map(function (r) {
+    var a = r.a || {}, b = r.b || {};
+    var cls = r.how == 'مطابقة مؤكدة' ? '' : (r.how.indexOf('بس') > -1 ? '' : '');
+    var how = r.how == 'مطابقة مؤكدة' ? '<span class="tag t-ok">مطابقة</span>'
+      : (r.how.indexOf('نفس الاتجاه') > -1 ? '<span class="tag t-warn">' + esc(r.how) + '</span>'
+      : (r.how.indexOf('بس') > -1 ? '<span class="tag t-warn">' + esc(r.how) + '</span>' : '<span class="tag t-mut">' + esc(r.how) + '</span>'));
+    return '<tr' + (cls ? ' class="' + cls + '"' : '') + '>' +
+      '<td dir="ltr">' + esc(a.date || b.date || '') + '</td>' +
+      '<td>' + esc(String(a.desc || b.desc || '').slice(0, 45)) + '</td>' +
+      '<td dir="ltr" class="c">' + esc(bkrCkNo(a) || bkrCkNo(b) || a.ref || b.ref || '') + '</td>' +
+      '<td class="n">' + (a && a.side == 'dr' ? f2(a.amt) : '<span class="mut">—</span>') + '</td>' +
+      '<td class="n">' + (a && a.side == 'cr' ? f2(a.amt) : '<span class="mut">—</span>') + '</td>' +
+      '<td class="n">' + (b && b.side == 'dr' ? f2(b.amt) : '<span class="mut">—</span>') + '</td>' +
+      '<td class="n">' + (b && b.side == 'cr' ? f2(b.amt) : '<span class="mut">—</span>') + '</td>' +
+      '<td class="n b" style="color:' + (Math.abs(r.diff) > 0.02 ? '#b91c1c' : '#1d7a46') + '">' + f2(r.diff) + '</td>' +
+      '<td>' + how + '</td></tr>'
+  }).join('');
+  var pairDiff = function (drA, crB) { return r2(drA - crB) };
+  var k1 = pairDiff(rep.sumCrA, rep.sumDrB);   /* بنك دائن قصاد ترو مدين */
+  var k2 = pairDiff(rep.sumDrA, rep.sumCrB);   /* بنك مدين قصاد ترو دائن */
+  var kpi = function (l, v, bad) { return '<div class="kpi' + (bad ? ' accent' : '') + '"><div class="kpi-l">' + l + '</div><div class="kpi-v" dir="ltr">' + f2(v) + '</div></div>' };
+  return '<div class="card"><div class="hd">مطابقة دائن مع مدين — الإجماليات</div>' +
+    '<div class="kpis">' +
+    kpi('بنك دائن', rep.sumCrA) + kpi('ترو مدين', rep.sumDrB) + kpi('الفرق (دائن بنك − مدين ترو)', k1, Math.abs(k1) > 0.02) +
+    '</div>' +
+    '<div class="kpis">' +
+    kpi('بنك مدين', rep.sumDrA) + kpi('ترو دائن', rep.sumCrB) + kpi('الفرق (مدين بنك − دائن ترو)', k2, Math.abs(k2) > 0.02) +
+    '</div>' +
+    '<div class="hint">الاتجاه المطلوب في المطابقة: اللي بيتسحب من البنك (مدين) قصاد اللي في ترو (دائن)، واللي بيتحط في البنك (دائن) قصاد اللي في ترو (مدين). الفرق في كل صف بيتحسب على المبلغ بعد المطابقة، والسالب معناه إن مبلغ ترو أكبر من مبلغ البنك.</div></div>' +
+    '<div class="card"><div class="hd">كل المعاملات (' + rows.length + ')</div>' +
+    '<div class="sc"><table class="spt sptw"><thead><tr>' +
+    '<th class="c">التاريخ</th><th>البيان</th><th class="c">رقم الشيك/المرجع</th>' +
+    '<th class="n">' + esc(fa) + ' مدين</th><th class="n">' + esc(fa) + ' دائن</th>' +
+    '<th class="n">' + esc(fb) + ' مدين</th><th class="n">' + esc(fb) + ' دائن</th>' +
+    '<th class="n">الفرق</th><th>الحالة</th></tr></thead><tbody>' +
+    (tr || '<tr><td colspan="9" class="mut">مفيش حركات — ارفع الشيتين الأول.</td></tr>') + '</tbody></table></div>' +
+    (rows.length > cap ? '<div class="hint">بيتعرض أول ' + cap + ' صف من ' + rows.length + ' — التصدير فيه الكل.</div>' : '') +
+    '</div>'
 }
 function bkrPrint() {
   var s = bkrS(), rep = s.rep;
@@ -10869,6 +11026,16 @@ function svKey(n, c) {
    كل الشغل موجود ومتفحص؛ للرجوع للفكرة: خليها true وابني، وبترجع التاب وزرارين المصدر. */
 var SV_SREP_ON = false;
 function svSrepOn() { return SV_SREP_ON === true }
+function svSalesLineCount() {
+  var n = 0;
+  try { Object.keys(A.sales || {}).forEach(function (m) { n += (A.sales[m] || []).length }) } catch (e) { }
+  return n
+}
+
+/* 23/12 — رابي طلب يشيل تاب «المشتريات» من مجموعة المبيعات (موجود أصلًا في القايمة الجانبية)
+   وتاب «جرد الأصناف». الشاشات نفسها زي ما هي في الملف — رجّعها بـ true. */
+var SV_SHOW_BUYTAB = false;
+var SV_SHOW_INVITEMS = false;
 function svKeyLabel(k) { return String(k || '').replace(/^c:/, 'كود ').replace(/^n:/, '') }
 
 /* ===== مطابقة أصناف المبيعات بأصناف فواتير الشراء =====
@@ -11575,8 +11742,32 @@ function svDayLines(date) {
   })
 }
 /* ---------- تقرير أندر كوست ---------- */
+/* مصدر «فواتير الشراء» (23/12): مفيش مبيعات مرفوعة — الكمية كمية الفاتورة،
+   وسعر البيع من خانة سعر البيع لكل صنف (سجل تعديلات الأسعار) أو نسبة الهامش العامة. */
+function _svUcInv(o) {
+  var idx = svPurchIdx(o), rows = [], unsure = [], tot = 0, qtot = 0, nLines = 0;
+  var scope = svAdjScopeOf({ mode: 'period', from: o.from || '', to: o.to || '', sup: o.sup || '' });
+  Object.keys(idx).forEach(function (k) {
+    var e = idx[k];
+    if (o.item && k != o.item) return;
+    nLines++;
+    var cost = e.lastPrice > 0 ? e.lastPrice : (e.qty > 0 ? r2(e.val / e.qty) : 0);
+    if (!(cost > 0)) { unsure.push({ n: e.name, c: e.code, q: e.qty, p: 0, why: 'سعر الشراء مش معروف', key: k }); return }
+    var sale = svSaleOf(cost, k, scope, e.supName);
+    var diff = r2(cost - sale);
+    var own = svAdjOf(k, scope, e.supName).own;
+    if (diff > 0.004) {
+      /* مقارنة سعر بسعر — الكمية مالهاش علاقة (رابي 23/12) */
+      rows.push({ date: '', no: '', n: e.name || svKeyLabel(k), c: e.code || '', q: 0, p: sale, cost: cost, diff: diff, loss: 0, key: k, supName: e.supName, own: own });
+      tot = r2(tot + diff)
+    }
+  });
+  rows.sort(function (a, b) { return b.diff - a.diff });
+  return { rows: rows, unsure: unsure, loss: tot, qty: 0, how: { code: nLines }, lines: nLines, top: [], src: 'inv', scope: scope, maxDiff: rows.length ? rows[0].diff : 0 }
+}
 function svUnderCost(o) {
   o = o || {};
+  if (o.inv) return _svUcInv(o);
   var idx = svPurchIdx(o), M = svMatchIdx();
   var rows = [], unsure = [], tot = 0, qtot = 0, how = { code: 0, barcode: 0, masked: 0, short: 0, name: 0, fuzzy: 0, none: 0 };
   var noMatch = {}, nLines = 0;
@@ -12099,27 +12290,37 @@ function svMarginSet(k, v) {
   else c.margin = spn(v);
   svCfgSave(); render()
 }
-/* نسبة الهامش بتتحفظ وهي بيتكتب (بعد وقفة قصيرة) — مش محتاج يخرج من الخانة */
-var SV_MARGIN_T = null;
-function svMarginType(v) {
-  var c = svCfg().buy;
-  c.margin = spn(v);
+/* الخانة مابتترسمش تاني وهي بيتكتب — الرقم بياخد كل خاناته عادي،
+   والحفظ بيحصل بزرار «حفظ النسبة» بس. */
+function svMarginDraft(v) {
   var st = (A.sv = A.sv || {});
-  st.marginPending = 1;
-  try { render() } catch (e) { }
-  if (SV_MARGIN_T) clearTimeout(SV_MARGIN_T);
-  SV_MARGIN_T = setTimeout(function () { svMarginSave() }, 700)
+  st.marginDirty = 1;
+  st.marginVal = v;
+  var tag = document.getElementById('svMargState');
+  if (tag) { tag.className = 'tag t-warn'; tag.textContent = 'فيه نسبة مش محفوظة — دوس حفظ النسبة' }
 }
-function svMarginSave() {
+function svMarginSaveBtn() {
+  var el = document.getElementById('svMargVal');
+  var raw = el ? el.value : '';
   var st = (A.sv = A.sv || {});
-  st.marginPending = 0;
+  var n = spn(raw);
+  if (!isFinite(n) || n < 0 || n > 1000 || String(raw).trim() === '') {
+    st.marginErr = 'الرقم اللي في الخانة مش سليم — اكتب نسبة زي 25';
+    render(); return
+  }
+  var c = svCfg().buy;
+  var old = spn(c.margin);
+  c.margin = n;
+  st.marginDirty = 0; st.marginErr = '';
   W('acfg/settings', { turnCfg: svCfg().turn, buyCfg: svCfg().buy }, true).then(function () {
-    st.marginSaved = { at: Date.now(), v: svCfg().buy.margin, m: svCfg().buy.marginMode };
-    try { render() } catch (e) { }
+    st.marginSaved = { at: Date.now(), v: n, m: c.marginMode, old: old };
+    st.marginVal = null;
+    render()
   }, function (e) {
+    c.margin = old;
     var m = String((e && (e.code || e.message)) || e || '');
-    st.marginErr = /permission|insufficient/i.test(m) ? 'الصلاحية مش بتسمح بحفظ الهامش (permission-denied)' : ('تعذّر حفظ نسبة الهامش' + (m ? (' — ' + m) : ''));
-    try { render() } catch (e2) { }
+    st.marginErr = /permission|insufficient/i.test(m) ? 'الصلاحية مش بتسمح بحفظ النسبة (permission-denied)' : ('تعذّر حفظ النسبة' + (m ? (' — ' + m) : ''));
+    render()
   })
 }
 function svSalePrice(cost) {
@@ -12548,7 +12749,9 @@ function svSupFilter(o, which) {
 function svBar(s) {
   var t = function (k, l) { return '<button class="sm' + (s.tab == k ? ' pri' : '') + '" onclick="svTabSet(\'' + k + '\')">' + l + '</button>' };
   return '<div class="bar"><div class="ttl">المبيعات والأصناف</div><div class="acts">' +
-    t('up', 'رفع المبيعات') + (svSrepOn() ? t('srep', 'تقرير المبيعات') : '') + t('uc', 'أندر كوست') + t('inv', 'جرد الأصناف') + t('turn', 'دوران الأصناف') + t('buy', 'المشتريات') + '</div></div>'
+    t('up', 'رفع المبيعات') + (svSrepOn() ? t('srep', 'تقرير المبيعات') : '') + t('uc', 'أندر كوست') +
+    (SV_SHOW_INVITEMS ? t('inv', 'جرد الأصناف') : '') + t('co', 'جرد الشركات') + t('turn', 'دوران الأصناف') +
+    (SV_SHOW_BUYTAB ? t('buy', 'المشتريات') : '') + '</div></div>'
 }
 function svFilters(o, withItem, noDates) {
   var sups = (A.sups || []).map(function (x) { return '<option value="' + esc(x.id) + '"' + (o.sup == x.id ? ' selected' : '') + '>' + esc(x.name || '') + '</option>' }).join('');
@@ -12816,7 +13019,7 @@ function svPickDay() {
 }
 function svUcSetSrc(k) {
   var s = svS(); s.uc = s.uc || {};
-  s.uc.src = (k == 'day' ? 'day' : 'period');
+  s.uc.src = (k == 'day' ? 'day' : 'inv');
   if (!s.uc.day) s.uc.day = ymd(new Date());
   render();
   if (s.uc.src == 'day') svUcLoadDay()
@@ -12876,12 +13079,12 @@ function svDayPost() {
 }
 function svViewUc(s) {
   try { setTimeout(svEnsureLoaded, 0) } catch (e) { }
-  var ucS = s.uc || {}, srcMode = ucS.src == 'day' ? 'day' : 'period';
+  var ucS = s.uc || {}, srcMode = ucS.src == 'day' ? 'day' : 'inv';
   var dayD = ucS.day || ymd(new Date());
   var o = svOpts('uc');
-  /* مفيش فترة مختارة؟ نبدأ بفترة المبيعات المرفوعة بدل ما نبدأ بشهر فاضي */
+  /* مفيش فترة مختارة؟ نبدأ بفترة المبيعات المرفوعة (لو فيه) وإلا الشهر الحالي */
   if (!ucS.from && !ucS.to) { var sp0 = svSalesSpan(); if (sp0.from) { o.from = sp0.from; o.to = sp0.to } }
-  if (srcMode == 'day') o.day = dayD;
+  if (srcMode == 'day') o.day = dayD; else o.inv = 1;
   if (srcMode == 'day' && !s.dayBusy && usersDbReady() && !((A.salesDayLoaded || {})[dayD])) { setTimeout(svUcLoadDay, 0) }
   var R = svUnderCost(o) || {};
   /* كل عرض أندر كوست بيتسجل — مرة واحدة لكل فترة/مصدر/فلتر، مش مع كل رسم */
@@ -12895,9 +13098,11 @@ function svViewUc(s) {
   var dayRec = srcMode == 'day' ? svDayRec(dayD) : null;
   var dayTot = s.dayPrev && s.dayPrev.lines ? r2(s.dayPrev.lines.reduce(function (a, L) { return a + (L.tv ? spn(L.t) : (spn(L.t) || r2(spn(L.q) * spn(L.p)))) }, 0)) : 0;
   var srcBox = '<div class="card"><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">' +
-    '<span class="mut" style="font-size:12px">مصدر المبيعات:</span>' +
-    '<button class="sm' + (srcMode == 'period' ? ' pri' : '') + '" onclick="svUcSetSrc(\'period\')">مبيعات الفترة المرفوعة</button>' +
+    '<span class="mut" style="font-size:12px">المصدر:</span>' +
+    '<button class="sm' + (srcMode == 'inv' ? ' pri' : '') + '" onclick="svUcSetSrc(\'inv\')">فواتير الشراء (من غير مبيعات)</button>' +
     '<button class="sm' + (srcMode == 'day' ? ' pri' : '') + '" onclick="svUcSetSrc(\'day\')">مبيعات يوم</button>' +
+    (srcMode == 'inv' ? ('<span class="mut" style="font-size:11px">مقارنة سعر بيع بسعر شراء — من غير كمية. سعر البيع من خانة سعر البيع لكل صنف أو نسبة الهامش.</span>' +
+      '<button class="sm" onclick="setNav(\'buy\')">تقرير المشتريات (سعر البيع لكل صنف)</button>') : '') +
     (srcMode == 'day' ? ('<span class="mut" style="font-size:12px;margin-inline-start:8px">اليوم:</span>' +
       '<input class="spi" type="date" style="width:150px" value="' + esc(dayD) + '" onchange="svUcSetDay(this.value)">' +
       '<button class="sm pri" onclick="svPickDay()">ارفع شيت اليوم</button>' +
@@ -12915,6 +13120,12 @@ function svViewUc(s) {
   /* غير المؤكد: أول 100 صف بس (القايمة جوه كل صف بتضخّم الصفحة) — زرار «عرض الكل» بيفتح الباقي */
   var shownUn = (A.sv && A.sv.showAll) ? R.unsure : R.unsure.slice(0, 100);
   var rows = shownUc.map(function (r) {
+    if (srcMode == 'inv') {
+      return '<tr><td>' + esc(r.n) + '</td><td dir="ltr" class="c">' + esc(r.c || '') + '</td><td>' + esc(r.supName || '') + '</td>' +
+        '<td class="n">' + f2(r.cost) + '</td><td class="n">' + f2(r.p) + '</td>' +
+        '<td class="n b" style="color:#b91c1c">' + f2(r.diff) + '</td>' +
+        '<td class="mut" style="font-size:11px">' + (r.own ? 'تعديل الصنف' : 'نسبة الهامش') + '</td></tr>'
+    }
     return '<tr><td class="c" dir="ltr">' + esc(r.date) + '</td><td>' + esc(r.n) + '</td><td dir="ltr" class="c">' + esc(r.c || '') + '</td>' +
       '<td class="n">' + f2(r.q) + '</td><td class="n">' + f2(r.p) + '</td><td class="n">' + f2(r.cost) + '</td>' +
       '<td class="n">' + f2(r.diff) + '</td><td class="n b" style="color:#b91c1c">' + f2(r.loss) + '</td></tr>'
@@ -12948,7 +13159,7 @@ function svViewUc(s) {
   }).join('');
   var why = (purN && R.lines)
     ? '<div class="card"><div class="hd">المطابقة مع فواتير الشراء</div>' +
-      '<div class="hint">فواتير الشراء المحمّلة: <b>' + purN + '</b> صنف · بنود المبيعات في الفترة: <b>' + R.lines + '</b> · ' +
+      '<div class="hint">فواتير الشراء المحمّلة: <b>' + purN + '</b> صنف · ' + (srcMode == 'inv' ? 'أصناف الفواتير في الفترة' : 'بنود المبيعات في الفترة') + ': <b>' + R.lines + '</b> · ' +
       'اتطابق <b>' + matched + '</b> · مش متطابق <b>' + (H.none || 0) + '</b></div>' +
       '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' + chips + '</div>' +
       (topUn ? ('<div class="sub2">أكبر البنود اللي مش متطابقة</div>' +
@@ -12956,19 +13167,26 @@ function svViewUc(s) {
         '<div class="hint">لو الصنف موجود في الفواتير باسم مختلف، اختاره من عمود «تأكيد الصنف» تحت مرة واحدة — الربط بيفضل محفوظ.</div>') : '') +
       '</div>'
     : '';
-  return svSavePanel() + srcBox + svSalesLoadedTag(o) + (srcMode == 'day' ? '' : svNoSalesBanner(o, 'uc')) + svNoPurBanner() + why + svFilters(o, true, srcMode == 'day') +
+  return svSavePanel() + srcBox + (srcMode == 'day' ? svSalesLoadedTag(o) : '') + (srcMode == 'day' ? '' : svNoSalesBanner(o, 'uc')) + svNoPurBanner() + why + svFilters(o, true, srcMode == 'day') +
     '<div class="card"><div class="row" style="justify-content:flex-end;gap:6px">' +
     '<button class="sm" onclick="svXlUc()">Excel</button>' +
     '<button class="sm" onclick="svPdfUc()">PDF</button>' +
     '<button class="sm" onclick="doPrintSheet(svUcSheetHTML(Object.assign(svUnderCost(svOpts(\'uc\')),{from:svOpts(\'uc\').from,to:svOpts(\'uc\').to})))">طباعة</button></div></div>' +
     '<div class="kpis">' +
-    '<div class="kpi accent"><div class="kpi-l">إجمالي الخسارة</div><div class="kpi-v">' + f2(R.loss) + '</div></div>' +
-    '<div class="kpi"><div class="kpi-l">بنود تحت التكلفة</div><div class="kpi-v">' + R.rows.length + '</div></div>' +
-    '<div class="kpi"><div class="kpi-l">الكمية اللي اتباعت بخسارة</div><div class="kpi-v">' + f2(R.qty) + '</div></div>' +
+    (srcMode == 'inv'
+      ? ('<div class="kpi accent"><div class="kpi-l">أصناف سعر بيعها أقل من التكلفة</div><div class="kpi-v">' + R.rows.length + '</div></div>' +
+        '<div class="kpi"><div class="kpi-l">أكبر فرق للوحدة</div><div class="kpi-v">' + f2(R.maxDiff || 0) + '</div></div>' +
+        '<div class="kpi"><div class="kpi-l">إجمالي فرق السعر للوحدة</div><div class="kpi-v">' + f2(R.loss) + '</div></div>')
+      : ('<div class="kpi accent"><div class="kpi-l">إجمالي الخسارة</div><div class="kpi-v">' + f2(R.loss) + '</div></div>' +
+        '<div class="kpi"><div class="kpi-l">بنود تحت التكلفة</div><div class="kpi-v">' + R.rows.length + '</div></div>' +
+        '<div class="kpi"><div class="kpi-l">الكمية اللي اتباعت بخسارة</div><div class="kpi-v">' + f2(R.qty) + '</div></div>')) +
     '<div class="kpi"><div class="kpi-l">بنود غير مؤكدة</div><div class="kpi-v">' + R.unsure.length + '</div></div></div>' +
-    '<div class="card"><div class="hd">بنود اتباعت بأقل من التكلفة (مرتبة بالأكبر خسارة)</div>' +
-    '<div class="sc"><table class="spt sptw"><thead><tr><th class="c">التاريخ</th><th>الصنف</th><th class="c">الكود</th><th class="n">الكمية</th><th class="n">سعر البيع</th><th class="n">التكلفة</th><th class="n">الفرق</th><th class="n">الخسارة</th></tr></thead><tbody>' +
-    (rows || '<tr><td colspan="8" class="mut">مفيش بنود تحت التكلفة في الفترة دي.</td></tr>') + '</tbody></table></div>' + svCapNote(shownUc.length, R.rows.length) + '</div>' +
+    '<div class="card"><div class="hd">' + (srcMode == 'inv' ? 'أصناف سعر بيعها أقل من التكلفة (مرتبة بالأكبر خسارة)' : 'بنود اتباعت بأقل من التكلفة (مرتبة بالأكبر خسارة)') + '</div>' +
+    (srcMode == 'inv'
+      ? ('<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف</th><th class="c">الكود</th><th>المورد</th><th class="n">سعر الشراء</th><th class="n">سعر البيع</th><th class="n">الفرق للوحدة</th><th>سعر البيع جاي منين</th></tr></thead><tbody>' +
+        (rows || '<tr><td colspan="7" class="mut">مفيش صنف سعر بيعه أقل من سعر شراه في الفترة دي.</td></tr>') + '</tbody></table></div>')
+      : ('<div class="sc"><table class="spt sptw"><thead><tr><th class="c">التاريخ</th><th>الصنف</th><th class="c">الكود</th><th class="n">الكمية</th><th class="n">سعر البيع</th><th class="n">التكلفة</th><th class="n">الفرق</th><th class="n">الخسارة</th></tr></thead><tbody>' +
+        (rows || '<tr><td colspan="8" class="mut">مفيش بنود تحت التكلفة في الفترة دي.</td></tr>') + '</tbody></table></div>')) + svCapNote(shownUc.length, R.rows.length) + '</div>' +
     (R.unsure.length ? '<div class="card"><div class="hd">غير مؤكد (' + R.unsure.length + ') — محتاج تأكيد الصنف</div>' +
       '<div class="hint">البنود دي مش داخلة في حساب الخسارة لحد ما تأكد الصنف بتاعها.</div>' +
       '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف في المبيعات</th><th class="c">الكود</th><th class="n">الكمية</th><th class="n">سعر البيع</th><th>السبب</th><th>تأكيد الصنف</th></tr></thead><tbody>' + un + '</tbody></table></div>' + svCapNote(shownUn.length, R.unsure.length) + '</div>' : '')
@@ -13017,10 +13235,8 @@ function svInvYear() {
   s.inv.from = y + '-01-01'; s.inv.to = y + '-12-31'; s.cntOpen = ''; render()
 }
 function svInvTabs(s) {
-  var sub = (s.inv || {}).sub == 'co' ? 'co' : 'std';
-  return '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
-    '<button class="sm' + (sub == 'std' ? ' pri' : '') + '" onclick="svInvSub(\'\')">جرد الأصناف</button>' +
-    '<button class="sm' + (sub == 'co' ? ' pri' : '') + '" onclick="svInvSub(\'co\')">جرد الشركات</button></div>'
+  /* جرد الأصناف اتشال (23/12) — جرد الشركات بقى تاب لوحده في شريط المبيعات */
+  return ''
 }
 function svInvSub(k) {
   var s = svS(); s.inv = s.inv || {};
@@ -13099,20 +13315,7 @@ function svViewInv(s) {
     '<button class="sm" onclick="svPdfInv()">PDF</button>' +
     '<button class="sm" onclick="doPrintSheet(svInvSheetHTML(svStock(svInvOpts())))">طباعة</button></div>' +
     '</div></div>' +
-    '<div class="card"><div class="hd">شيتات الجرد</div>' +
-    '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">' +
-    '<div style="flex:1 1 300px"><label class="mut" style="display:block;font-size:12px">جرد أول المدة (الأساس)</label>' +
-    '<div class="row" style="gap:6px"><input type="file" id="sv_cnt_open" accept=".csv,.txt,.xlsx,.xls,.html,.htm" style="max-width:230px" onchange="svCntRead(this,\'open\')">' +
-    '<button class="sm pri" onclick="svCntPick(\'open\')">اقرأ الشيت</button></div></div>' +
-    '<div style="flex:1 1 300px"><label class="mut" style="display:block;font-size:12px">جرد نهاية المدة (اختياري — للمقارنة بس)</label>' +
-    '<div class="row" style="gap:6px"><input type="file" id="sv_cnt_close" accept=".csv,.txt,.xlsx,.xls,.html,.htm" style="max-width:230px" onchange="svCntRead(this,\'close\')">' +
-    '<button class="sm pri" onclick="svCntPick(\'close\')">اقرأ الشيت</button></div></div>' +
-    '<button class="sm" onclick="svCountNew()">+ جرد يدوي فاضي</button>' +
-    (s.busy ? '<span class="mut">بيقرا…</span>' : '') +
-    '</div>' +
-    '<div class="hint" style="margin-top:6px">الشيت لازم يكون فيه: الصنف · الكمية (العدّ الفعلي) — والكود لو موجود. أي عمود زيادة بيتجاهله. الربط بالكود الأول وبعدين بالاسم المطبّع، واللي مش واضح بيروح «غير مؤكد».<br><b>شيت أول المدة هو الأساس:</b> بعد ما ترفعه، التطبيق بيبني الرصيد الدفتري لوحده = أول المدة + المشتريات − المبيعات، ومش محتاج ترفع شيت تاني. شيت نهاية المدة اختياري، لو رفعته بيقارن بالفعلي ويطلع العجز والزيادة.</div>' +
-    (s.errs && s.errs.length ? '<div class="err show" style="margin-top:8px">' + s.errs.map(esc).join('<br>') + '</div>' : '') +
-    '</div>' + pv + warn +
+    svCntPanel(s) + pv + warn +
     '<div class="kpis">' +
     '<div class="kpi accent"><div class="kpi-l">إجمالي قيمة العجز</div><div class="kpi-v" style="color:#b91c1c">' + f2(R.shortV) + '</div></div>' +
     '<div class="kpi"><div class="kpi-l">إجمالي كمية العجز</div><div class="kpi-v">' + f2(Math.abs(R.shortQ)) + '</div></div>' +
@@ -13236,14 +13439,18 @@ function svViewBuyRep(s) {
     '<option value="pct"' + (m.mode == 'pct' ? ' selected' : '') + '>نسبة %</option>' +
     '<option value="amt"' + (m.mode == 'amt' ? ' selected' : '') + '>مبلغ ثابت للوحدة</option></select></div>' +
     '<div><label class="mut" style="display:block;font-size:12px">' + (m.mode == 'amt' ? 'المبلغ (ج)' : 'النسبة %') + '</label>' +
-    '<input class="spi n" style="width:100px" dir="ltr" type="number" step="0.01" value="' + esc(m.val) + '" oninput="svMarginType(this.value)" onchange="svMarginSet(\'val\',this.value)"></div>' +
-    '<div style="align-self:center">' + (function () {
+    '<input id="svMargVal" class="spi n" style="width:100px" dir="ltr" type="number" step="0.01" value="' + esc(m.val) + '" oninput="svMarginDraft(this.value)"></div>' +
+    '<div><button class="sm go" onclick="svMarginSaveBtn()" style="white-space:nowrap">حفظ النسبة</button></div>' +
+    '<div style="align-self:center"><span id="svMargState" class="' + (function () {
       var st = svS();
-      if (st.marginPending) return '<span class="tag t-warn">بيتحفظ…</span>';
-      if (st.marginErr) return '<span class="tag t-warn">' + esc(st.marginErr) + '</span>';
-      if (st.marginSaved) return '<span class="tag t-ok">الهامش محفوظ: <b dir="ltr">' + esc(f2(st.marginSaved.v)) + (st.marginSaved.m == 'amt' ? ' ج' : '%') + '</b></span>';
-      return '<span class="mut" style="font-size:11px">الهامش العام محفوظ في إعدادات الشركة</span>'
-    })() + '</div>' +
+      return st.marginErr ? 'tag t-warn' : (st.marginDirty ? 'tag t-warn' : (st.marginSaved ? 'tag t-ok' : 'mut'));
+    })() + '">' + (function () {
+      var st = svS();
+      if (st.marginErr) return esc(st.marginErr);
+      if (st.marginDirty) return 'فيه نسبة مش محفوظة — دوس حفظ النسبة';
+      if (st.marginSaved) return 'اتحفظ ✓ النسبة ' + '<b dir="ltr">' + esc(f2(st.marginSaved.v)) + (st.marginSaved.m == 'amt' ? ' ج' : '%') + '</b>';
+      return 'النسبة العامة محفوظة في إعدادات الشركة';
+    })() + '</span></div>' +
     (svAdjCount() && !R.posted ? '<button class="sm" onclick="svAdjClear()" title="إضافة كل الأصناف ترجع للهامش العام">رجوع الكل للهامش العام (' + svAdjCount() + ')</button>' : '') +
     (R.posted ? '<span class="mut" style="font-size:12px;align-self:center">يوم مرحّل — التعديل مقفول</span>' : '') +
     '<button class="sm pri" onclick="svPrintBuyReport()">طباعة A4</button>' +
@@ -13385,6 +13592,97 @@ function svViewBuyLog(s) {
     (rows || '<tr><td colspan="11" class="mut">مفيش تعديلات في اليوم ده — أي تعديل تعمله في تقرير المشتريات بيتسجل هنا.</td></tr>') +
     '</tbody></table></div></div>'
 }
+/* ---------- مبيعات الشهر (للدوران): ملف لكل شهر — رابي 23/12 ---------- */
+function svMonthsBetween(from, to) {
+  var out = [], m = String(from || '').slice(0, 7), end = String(to || '').slice(0, 7);
+  if (!m) return out;
+  for (var i = 0; i < 60 && m <= end; i++) {
+    out.push(m);
+    var y = +m.slice(0, 4), mo = +m.slice(5, 7) + 1;
+    if (mo > 12) { mo = 1; y++ }
+    m = y + '-' + (mo < 10 ? '0' + mo : mo)
+  }
+  return out
+}
+function svTurnMonth(s) {
+  s = s || svS();
+  var u = (s.turn || {}).upMonth;
+  if (u) return String(u).slice(0, 7);
+  return String((s.turn || {}).from || svRange('q').from).slice(0, 7)
+}
+function svTurnMonthSet(m) { var s = svS(); s.turn = s.turn || {}; s.turn.upMonth = String(m || '').slice(0, 7); render() }
+function svTurnUpPick() { var el = document.getElementById('sv_turn_file'); if (el) el.click() }
+function svMonthStatOf(m) {
+  var L = (A.sales || {})[m] || [], lines = 0, tot = 0, at = 0;
+  L.forEach(function (v) { lines += (v.lines || []).length; tot += spn(v.total || 0); if ((v.at || 0) > at) at = v.at });
+  return { recs: L.length, lines: lines, total: r2(tot), at: at }
+}
+function svTurnUpRead(input) {
+  var f = input && input.files && input.files[0]; if (!f) return;
+  var s = svS(), m = svTurnMonth(s);
+  s.turnUpBusy = 1; s.turnUpErr = ''; s.turnUpMsg = null; render();
+  var done = function (res) {
+    s.turnUpBusy = 0;
+    var invs = (res && res.invs) || [];
+    if (!invs.length) { s.turnUpErr = ((res && res.errs && res.errs[0]) || 'الملف ما فيهوش بنود مبيعات مفهومة'); render(); return }
+    var other = 0;
+    invs.forEach(function (v) {
+      if (!v.src || v.src == 'none') v.src = 'all';
+      if (String(v.date || '').slice(0, 7) !== m) other++
+    });
+    /* نفس مسار «رفع المبيعات»: نفس منع التكرار ونفس التحقق بعد الحفظ */
+    s.prev = invs; s.upSrc = 'all';
+    s.turnUpMsg = { m: m, invs: invs.length, other: other, at: Date.now(), file: String(f.name || '') };
+    svPost()
+  };
+  var name = String(f.name || '').toLowerCase();
+  if (/\.xlsx?$/.test(name)) {
+    upLoadXLSX(function (err) {
+      if (err) { done({ errs: ['قراءة Excel محتاجة إنترنت أول مرة. حوّل الملف لـ CSV وجرّب.'] }); return }
+      try {
+        var fr = new FileReader();
+        fr.onload = function () {
+          try {
+            var wb = window.XLSX.read(new Uint8Array(fr.result), { type: 'array' });
+            var rows = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+            done(svRowsToLines(rows, { from: m + '-01', to: spEnd(m), src: 'all' }))
+          } catch (e) { done({ errs: ['الملف مش مقروء كـ Excel: ' + e.message] }) }
+        };
+        fr.readAsArrayBuffer(f)
+      } catch (e) { done({ errs: ['تعذّر قراءة الملف'] }) }
+    });
+    return
+  }
+  var fr2 = new FileReader();
+  fr2.onload = function () {
+    try {
+      var txt = upDecode(fr2.result);
+      var rows = /\.html?$/.test(name) ? svHtmlRows(txt) : upCsvRows(txt);
+      done(svRowsToLines(rows, { from: m + '-01', to: spEnd(m), src: 'all' }))
+    } catch (e) { done({ errs: ['تعذّر قراءة الملف'] }) }
+  };
+  fr2.readAsArrayBuffer(f)
+}
+/* كارت مبيعات الشهر جوه دوران الأصناف */
+function svTurnMonthCard(s) {
+  var m = svTurnMonth(s), st = svMonthStatOf(m);
+  var loaded = Object.keys(A.sales || {}).filter(function (k) { return svMonthStatOf(k).recs > 0 }).sort().reverse();
+  return '<div class="card"><div class="hd">مبيعات الشهر — ملف لكل شهر</div>' +
+    '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">' +
+    '<div><label class="mut" style="display:block;font-size:12px">الشهر</label>' +
+    '<input class="spi" type="month" style="width:150px" value="' + esc(m) + '" onchange="svTurnMonthSet(this.value)"></div>' +
+    '<div><button class="sm pri" onclick="svTurnUpPick()">ارفع مبيعات الشهر</button>' +
+    '<input type="file" id="sv_turn_file" accept=".csv,.txt,.xlsx,.xls,.html,.htm" style="display:none" onchange="svTurnUpRead(this)"></div>' +
+    (s.turnUpBusy ? '<span class="mut">بيقرا…</span>' : '') +
+    '</div>' +
+    (st.recs
+      ? ('<div class="hint" style="margin-top:6px">مبيعات <b dir="ltr">' + esc(m) + '</b> محمّلة: <b dir="ltr">' + st.recs + '</b> سجل · <b dir="ltr">' + st.lines + '</b> بند · إجمالي <b dir="ltr">' + f2(st.total) + '</b>' + (st.at ? ' · آخر رفع <span dir="ltr">' + esc(svAdjWhen(st.at)) + '</span>' : '') + '</div>')
+      : ('<div class="warnc card" style="margin-top:6px"><div><b>مفيش مبيعات مرفوعة لشهر <span dir="ltr">' + esc(m) + '</span></b> — الدوران مش بيتحسب للشهر ده. ارفع ملف مبيعات الشهر من الزرار اللي فوق.</div></div>')) +
+    (s.turnUpErr ? ('<div class="err show" style="margin-top:6px">' + esc(s.turnUpErr) + '</div>') : '') +
+    (loaded.length ? ('<div class="hint" style="margin-top:4px">شهور محمّلة: ' + loaded.slice(0, 12).map(function (k) { return '<span dir="ltr">' + esc(k) + '</span> (' + svMonthStatOf(k).recs + ')' }).join(' · ') + '</div>') : '') +
+    '<div class="hint" style="margin-top:4px">كل شهر بيترفع لوحده، والملف بيتحفظ في الشهر اللي تاريخ فواتيره فيه. نفس الملف لو اترفع تاني مش بيتكرر.</div>' +
+    '</div>'
+}
 function svViewTurn(s) {
   try { setTimeout(svEnsureLoaded, 0) } catch (e) { }
   var o = s.turn || {}; o.from = o.from || svRange('q').from; o.to = o.to || svRange('q').to;
@@ -13397,7 +13695,13 @@ function svViewTurn(s) {
       '<td class="n">' + r.purchases + '</td><td class="c">' + svClsTag(r.cls) + '</td>' +
       '<td class="n">' + f2(r.close) + '</td><td class="n">' + f2(r.value) + '</td></tr>'
   }).join('');
-  return svNoPurBanner() + '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between">' +
+  /* 23/12: مصدر المبيعات اتشال من أندر كوست — الدوران لسه محتاج مبيعات، فبنقولها صريحة */
+  var moList = svMonthsBetween(o.from, o.to);
+  var moMiss = moList.filter(function (m) { return !svMonthStatOf(m).recs });
+  var noSalesBanner = moMiss.length ? ('<div class="card warnc"><div><b>مفيش مبيعات مرفوعة لـ ' + moMiss.length + ' شهر من ' + moList.length + '</b> (' +
+    moMiss.slice(0, 8).map(function (m) { return '<span dir="ltr">' + esc(m) + '</span>' }).join(' · ') + (moMiss.length > 8 ? ' …' : '') + ') — ' +
+    '«الكمية المباعة» للشهور دي بصفر، فالأصناف هتطلع راكدة ومعدل الدوران مش محسوب. ارفع ملف مبيعات كل شهر من الكارت اللي تحت.</div></div>') : '';
+  return svNoPurBanner() + svTurnMonthCard(s) + noSalesBanner + '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between">' +
     svRangeBar(o, 'turn') +
     '<div class="row" style="gap:8px;align-items:flex-end">' +
     '<div><label class="mut" style="display:block;font-size:12px">سريع ≥ (مرة/سنة)</label><input class="spi n" style="width:90px" dir="ltr" type="number" step="0.1" value="' + esc(c.fast) + '" onchange="svTurnSet(\'fast\',this.value)"></div>' +
@@ -13686,7 +13990,8 @@ function svView() {
   var s = svS();
   var body = (svSrepOn() && s.tab == 'srep') ? svViewSvRep(s)
     : s.tab == 'uc' ? svViewUc(s)
-    : s.tab == 'inv' ? svViewInv(s)
+    : s.tab == 'co' ? svViewCo(s)
+    : s.tab == 'inv' ? (SV_SHOW_INVITEMS ? svViewInv(s) : svViewCo(s))
     : s.tab == 'turn' ? svViewTurn(s)
     : s.tab == 'buy' ? svBuyShell(s)
     : s.tab == 'brep' ? svBuyShell(s)
@@ -13819,6 +14124,33 @@ function svCoXl() {
   xlBookDownload('جرد-الشركات-' + xlDateTag() + '.xlsx',
     [{ name: 'جرد الشركات', rows: head.concat(svCoTableRows(R)), widths: [30, 14, 16, 16, 12, 14, 14] }]);
   try { aud('تصدير Excel جرد الشركات', '', '', R.rows.length + ' صنف') } catch (e) { }
+}
+/* لوحة رفع جرد أول/آخر المدة — كانت جوه جرد الأصناف، بقت هنا (23/12) */
+function svCntPanel(s) {
+  s = s || svS();
+  return '<div class="card"><div class="hd">شيتات الجرد</div>' +
+    '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">' +
+    '<div style="flex:1 1 300px"><label class="mut" style="display:block;font-size:12px">جرد أول المدة (الأساس)</label>' +
+    '<div class="row" style="gap:6px"><input type="file" id="sv_cnt_open" accept=".csv,.txt,.xlsx,.xls,.html,.htm" style="max-width:230px" onchange="svCntRead(this,\'open\')">' +
+    '<button class="sm pri" onclick="svCntPick(\'open\')">اقرأ الشيت</button></div></div>' +
+    '<div style="flex:1 1 300px"><label class="mut" style="display:block;font-size:12px">جرد نهاية المدة (اختياري — للمقارنة بس)</label>' +
+    '<div class="row" style="gap:6px"><input type="file" id="sv_cnt_close" accept=".csv,.txt,.xlsx,.xls,.html,.htm" style="max-width:230px" onchange="svCntRead(this,\'close\')">' +
+    '<button class="sm pri" onclick="svCntPick(\'close\')">اقرأ الشيت</button></div></div>' +
+    '<button class="sm" onclick="svCountNew()">+ جرد يدوي فاضي</button>' +
+    (s.busy ? '<span class="mut">بيقرا…</span>' : '') +
+    '</div>' +
+    '<div class="hint" style="margin-top:6px">الشيت لازم يكون فيه: الصنف · الكمية (العدّ الفعلي) — والكود لو موجود. أي عمود زيادة بيتجاهله. الربط بالكود الأول وبعدين بالاسم المطبّع، واللي مش واضح بيروح «غير مؤكد».<br><b>جرد أول المدة</b> هو أساس متوسط الرصيد في دوران الأصناف. أما الرصيد الدفتري في جرد الشركات فبيتقرا من شيت الشركة نفسه اللي فوق، مش من هنا. شيت نهاية المدة اختياري للمقارنة.</div>' +
+    (s.errs && s.errs.length ? '<div class="err show" style="margin-top:8px">' + s.errs.map(esc).join('<br>') + '</div>' : '') +
+    '</div>'
+}
+/* شاشة جرد الشركات كاملة (تاب لوحده في شريط المبيعات) */
+function svViewCo(s) {
+  try { setTimeout(svEnsureLoaded, 0) } catch (e) { }
+  s = s || svS();
+  return svCoView(s) +
+    '<div class="card"><div class="hd">جرد أول / آخر المدة (الرصيد الدفتري)</div>' +
+    '<div class="hint">جرد الشركات بيقارن شيت الشركة (الرصيد الدفتري) بشيت الجرد الفعلي — الرقمين من عندك، مفيش حساب في النص. اللوحة اللي تحت لرفع جرد أول المدة، وبتستخدم كأساس لمتوسط الرصيد في دوران الأصناف.</div></div>' +
+    svCntPanel(s)
 }
 function svCoView(s) {
   var c = svCoInit(), R = svCoCalc();
