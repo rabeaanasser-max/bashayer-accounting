@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v09c131707c";
+var BUILD="vb91e02d24d";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -2346,7 +2346,7 @@ function dashView(){
     '<button class="dq" onclick="setNav(\'up\')">رفع فاتورة</button>'+
     '<button class="dq" onclick="setNav(\'mt\')">مطابقة فاتورة</button>'+
    '</div>'+
-   needsCard+recentCard+
+   needsCard+pwaCardHTML()+recentCard+
   '</div></main></div>'}
 
 function stView(){
@@ -12202,6 +12202,23 @@ function svDayReport(day, sup) {
     day: D.day, nInv: D.nInv, sups: D.sups, sup: sup || '', margin: svMargin(),
     posted: svAdjPostedOf(D.day) }
 }
+/* تقرير المشتريات اليومي: الأصناف بتتجمع شركة شركة — اسم المورد سطر، وتحته أصنافه */
+function svBuyGroups(R) {
+  var g = {}, order = [];
+  (R.rows || []).forEach(function (r) {
+    var k = String(r.sup || '');
+    if (!g[k]) { g[k] = { sup: k || 'بدون مورد', rows: [], totC: 0, totS: 0, profit: 0 }; order.push(k) }
+    g[k].rows.push(r);
+    g[k].totC = r2(g[k].totC + r.lineC);
+    g[k].totS = r2(g[k].totS + r.lineS);
+    g[k].profit = r2(g[k].totS - g[k].totC)
+  });
+  order.sort(function (a, b) { return String(g[a].sup).localeCompare(String(g[b].sup), 'ar') });
+  return order.map(function (k) {
+    g[k].rows.sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'ar') });
+    return g[k]
+  })
+}
 function svBuyReport(o) {
   o = o || {};
   if ((o.mode || 'day') == 'day') return svDayReport(o.day || ymd(new Date()), o.sup);
@@ -12228,14 +12245,21 @@ function svBuyReportHTML(R) {
   var mTxt = m.mode == 'amt' ? ('مبلغ ثابت ' + f2(m.val) + ' ج على كل وحدة') : ('نسبة ' + f2(m.val) + '%');
   var ttl = day ? ('تقرير مشتريات يوم <span dir="ltr">' + esc(R.day || '') + '</span>') : 'تقرير مشتريات';
   var ownN = R.rows.filter(function (r) { return r.add && r.add.own }).length;
-  var rows = R.rows.map(function (r) {
+  var rowHTML = function (r) {
     var a = r.add || svAdjOf(r.key);
     return '<tr><td>' + esc(r.name) + '</td><td dir="ltr">' + esc(r.code || '') + '</td>' +
       '<td>' + esc(r.sup || '') + '</td>' +
       '<td class="n">' + f2(r.qty) + '</td><td class="n">' + f2(r.cost) + '</td>' +
       '<td class="n">' + svAdjTxt(a) + (a.own ? ' *' : '') + '</td>' +
       '<td class="n">' + f2(r.sale) + '</td><td class="n">' + f2(r.lineC) + '</td><td class="n">' + f2(r.lineS) + '</td><td class="n">' + f2(r.profit) + '</td></tr>'
-  }).join('');
+  };
+  /* تقرير اليوم: شركة شركة — اسم المورد سطر وتحته أصنافه */
+  var rows = day
+    ? svBuyGroups(R).map(function (g) {
+        return '<tr><td colspan="10" style="background:#f1f5f9;font-weight:700">' + esc(g.sup) + ' · ' + g.rows.length + ' صنف · إجمالي الشراء ' + f2(g.totC) + '</td></tr>' +
+          g.rows.map(rowHTML).join('')
+      }).join('')
+    : R.rows.map(rowHTML).join('');
   var head = day
     ? ('<div>يوم المشتريات: <span dir="ltr">' + esc(R.day || '') + '</span></div>' +
        '<div>الموردين: ' + esc((R.sups || []).join(' · ') || '—') + '</div>')
@@ -12277,11 +12301,20 @@ function svXlBuyReport() {
        ['هامش الربح', R.margin.mode == 'amt' ? R.margin.val + ' ج/وحدة' : R.margin.val + '%'],
        ['تاريخ التصدير', xlDateTag()], []];
   var body = [['الصنف', 'الكود', 'المورد', 'الكمية', 'سعر الشراء', 'الإضافة', 'سعر البيع', 'إجمالي الشراء', 'إجمالي البيع', 'الربح المتوقع']];
-  R.rows.forEach(function (r) {
+  var xlRow = function (r) {
     var a = r.add || svAdjOf(r.key);
     var addXl = a.m == 'amt' ? ('+' + a.v + ' ج') : (a.v + '%');
-    body.push([r.name, r.code, r.sup, xlNum(r.qty), xlNum(r.cost), addXl + (a.own ? ' *' : ''), xlNum(r.sale), xlNum(r.lineC), xlNum(r.lineS), xlNum(r.profit)])
-  });
+    return [r.name, r.code, r.sup, xlNum(r.qty), xlNum(r.cost), addXl + (a.own ? ' *' : ''), xlNum(r.sale), xlNum(r.lineC), xlNum(r.lineS), xlNum(r.profit)]
+  };
+  if (day) {
+    /* شركة شركة: سطر اسم المورد وتحته أصنافه */
+    svBuyGroups(R).forEach(function (g) {
+      body.push([g.sup, '', '', '', '', '', '', xlNum(g.totC), xlNum(g.totS), xlNum(g.profit)]);
+      g.rows.forEach(function (r) { body.push(xlRow(r)) })
+    })
+  } else {
+    R.rows.forEach(function (r) { body.push(xlRow(r)) })
+  }
   body.push([]);
   body.push(['إجمالي الشراء', xlNum(R.totC), 'إجمالي البيع', xlNum(R.totS), 'الربح المتوقع', xlNum(R.profit)]);
   var tag = day ? (R.day || xlDateTag()) : (R.from || xlDateTag());
@@ -12657,6 +12690,14 @@ function svViewUc(s) {
   if (srcMode == 'day') o.day = dayD;
   if (srcMode == 'day' && !s.dayBusy && usersDbReady() && !((A.salesDayLoaded || {})[dayD])) { setTimeout(svUcLoadDay, 0) }
   var R = svUnderCost(o) || {};
+  /* كل عرض أندر كوست بيتسجل — مرة واحدة لكل فترة/مصدر/فلتر، مش مع كل رسم */
+  try {
+    var lgKey = srcMode + '|' + (o.from || '') + '|' + (o.to || '') + '|' + (srcMode == 'day' ? dayD : '') + '|' + (ucS.sup || '') + '|' + (ucS.item || '');
+    if (s.ucLog !== lgKey) {
+      s.ucLog = lgKey;
+      aud('عرض أندر كوست', '', '', (srcMode == 'day' ? ('يوم ' + dayD) : ((o.from || '') + '→' + (o.to || ''))) + ' · ' + ((R.rows || []).length) + ' بند · خسارة ' + f2(R.loss || 0));
+    }
+  } catch (e) { }
   var dayRec = srcMode == 'day' ? svDayRec(dayD) : null;
   var dayTot = s.dayPrev && s.dayPrev.lines ? r2(s.dayPrev.lines.reduce(function (a, L) { return a + (L.tv ? spn(L.t) : (spn(L.t) || r2(spn(L.q) * spn(L.p)))) }, 0)) : 0;
   var srcBox = '<div class="card"><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">' +
@@ -12781,7 +12822,18 @@ function svInvYear() {
   var RG = svInvRange(s), y = String(RG.from || ymd(new Date())).slice(0, 4);
   s.inv.from = y + '-01-01'; s.inv.to = y + '-12-31'; s.cntOpen = ''; render()
 }
+function svInvTabs(s) {
+  var sub = (s.inv || {}).sub == 'co' ? 'co' : 'std';
+  return '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
+    '<button class="sm' + (sub == 'std' ? ' pri' : '') + '" onclick="svInvSub(\'\')">جرد الأصناف</button>' +
+    '<button class="sm' + (sub == 'co' ? ' pri' : '') + '" onclick="svInvSub(\'co\')">جرد الشركات</button></div>'
+}
+function svInvSub(k) {
+  var s = svS(); s.inv = s.inv || {};
+  s.inv.sub = (k == 'co' ? 'co' : ''); render()
+}
 function svViewInv(s) {
+  if ((s.inv || {}).sub == 'co') return svInvTabs(s) + svCoView(s);
   var RG = svInvRange(s), per = RG.month;
   var o = svInvOpts();
   var R = svStock(o), cnt = R.closeC;
@@ -12839,7 +12891,7 @@ function svViewInv(s) {
     : '';
   var cntTag = '<span class="tag t-ok">أول المدة: ' + (R.openC ? esc(R.openC.date || '') : 'مفيش') + '</span> ' +
     '<span class="tag ' + (R.closeC ? 't-ok' : 't-mut') + '">نهاية المدة: ' + (R.closeC ? esc(R.closeC.date || '') : 'مفيش') + '</span>';
-  return svNoPurBanner() + '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end">' +
+  return svInvTabs(s) + svNoPurBanner() + '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end">' +
     '<div><label class="mut" style="display:block;font-size:12px">من تاريخ</label>' +
     '<input class="spi" type="date" style="width:150px" value="' + esc(RG.from) + '" onchange="svInvSetFrom(this.value)"></div>' +
     '<div><label class="mut" style="display:block;font-size:12px">إلى تاريخ</label>' +
@@ -12854,16 +12906,16 @@ function svViewInv(s) {
     '</div></div>' +
     '<div class="card"><div class="hd">شيتات الجرد</div>' +
     '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">' +
-    '<div style="flex:1 1 300px"><label class="mut" style="display:block;font-size:12px">جرد أول المدة</label>' +
+    '<div style="flex:1 1 300px"><label class="mut" style="display:block;font-size:12px">جرد أول المدة (الأساس)</label>' +
     '<div class="row" style="gap:6px"><input type="file" id="sv_cnt_open" accept=".csv,.txt,.xlsx,.xls,.html,.htm" style="max-width:230px" onchange="svCntRead(this,\'open\')">' +
     '<button class="sm pri" onclick="svCntPick(\'open\')">اقرأ الشيت</button></div></div>' +
-    '<div style="flex:1 1 300px"><label class="mut" style="display:block;font-size:12px">جرد نهاية المدة</label>' +
+    '<div style="flex:1 1 300px"><label class="mut" style="display:block;font-size:12px">جرد نهاية المدة (اختياري — للمقارنة بس)</label>' +
     '<div class="row" style="gap:6px"><input type="file" id="sv_cnt_close" accept=".csv,.txt,.xlsx,.xls,.html,.htm" style="max-width:230px" onchange="svCntRead(this,\'close\')">' +
     '<button class="sm pri" onclick="svCntPick(\'close\')">اقرأ الشيت</button></div></div>' +
     '<button class="sm" onclick="svCountNew()">+ جرد يدوي فاضي</button>' +
     (s.busy ? '<span class="mut">بيقرا…</span>' : '') +
     '</div>' +
-    '<div class="hint" style="margin-top:6px">الشيت لازم يكون فيه: الصنف · الكمية (العدّ الفعلي) — والكود لو موجود. أي عمود زيادة بيتجاهله. الربط بالكود الأول وبعدين بالاسم المطبّع، واللي مش واضح بيروح «غير مؤكد».</div>' +
+    '<div class="hint" style="margin-top:6px">الشيت لازم يكون فيه: الصنف · الكمية (العدّ الفعلي) — والكود لو موجود. أي عمود زيادة بيتجاهله. الربط بالكود الأول وبعدين بالاسم المطبّع، واللي مش واضح بيروح «غير مؤكد».<br><b>شيت أول المدة هو الأساس:</b> بعد ما ترفعه، التطبيق بيبني الرصيد الدفتري لوحده = أول المدة + المشتريات − المبيعات، ومش محتاج ترفع شيت تاني. شيت نهاية المدة اختياري، لو رفعته بيقارن بالفعلي ويطلع العجز والزيادة.</div>' +
     (s.errs && s.errs.length ? '<div class="err show" style="margin-top:8px">' + s.errs.map(esc).join('<br>') + '</div>' : '') +
     '</div>' + pv + warn +
     '<div class="kpis">' +
@@ -12957,14 +13009,21 @@ function svViewBuyRep(s) {
         ' onclick="svAdjFrom(this,\'reset\')" title="رجوع للهامش العام">↺</button>' : '') +
       '</td>'
   };
-  var prow = shown.map(function (r) {
+  var prowOne = function (r) {
     return '<tr><td>' + esc(r.name) + '</td><td dir="ltr" class="c">' + esc(r.code || '') + '</td>' +
       '<td>' + esc(r.sup || '') + '</td>' +
       '<td class="n">' + f2(r.qty) + '</td><td class="n">' + f2(r.cost) + '</td>' +
       adjCell(r) +
       '<td class="n b">' + f2(r.sale) + '</td><td class="n">' + f2(r.lineC) + '</td>' +
       '<td class="n">' + f2(r.lineS) + '</td><td class="n" style="color:#1d7a46">' + f2(r.profit) + '</td></tr>'
-  }).join('');
+  };
+  /* تقرير اليوم: شركة شركة تحت بعض */
+  var prow = day
+    ? svBuyGroups({ rows: shown }).map(function (g) {
+        return '<tr><td colspan="10" style="background:#f1f5f9;font-weight:700">' + esc(g.sup) + ' · ' + g.rows.length + ' صنف · إجمالي الشراء ' + f2(g.totC) + '</td></tr>' +
+          g.rows.map(prowOne).join('')
+      }).join('')
+    : shown.map(prowOne).join('');
   return '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:flex-end;justify-content:space-between">' +
     '<div><label class="mut" style="display:block;font-size:12px">التقرير</label>' +
     '<select class="spi" onchange="svBuySrcSet(\'mode\',this.value)">' +
@@ -13430,6 +13489,183 @@ function svView() {
     : s.tab == 'brep' ? svBuyShell(s)
     : svViewUp(s);
   return '<div class="shell" style="display:block"><main class="main">' + svBar(s) + body + '</main></div>'
+}
+/* ===== جرد الشركات: مقارنة رصيد دفتري (شيت الشركة) برصيد فعلي =====
+   بيرفع شيتين، بيربط كل صنف بنفس منطق ربط شيتات الجرد (كود ← باركود ← اسم)،
+   وبيطلع الفرق (فعلي − دفتري) وقيمته بآخر سعر شراء. اللي في شيت واحد بس بيظهر
+   بالفرق كامل — عشان العجز أو الزيادة ما يختفيش. */
+function svCoInit() {
+  var s = svS();
+  s.co = s.co || {};
+  s.co.book = s.co.book || { file: '', rows: [], at: 0 };
+  s.co.act = s.co.act || { file: '', rows: [], at: 0 };
+  return s.co
+}
+function svCoRead(input, side) {
+  var f = input && input.files && input.files[0]; if (!f) return;
+  var s = svS(); svCoInit();
+  var key = (side == 'act' ? 'act' : 'book');
+  s.busy = 1; s.coErr = ''; render();
+  var done = function (res) {
+    s.busy = 0;
+    if (res.errs && res.errs.length) { s.coErr = res.errs.join(' · '); render(); return }
+    var rows = svCntLink(res.rows);
+    rows.forEach(function (r) { r.q = spn(r.q) });
+    s.co[key] = { file: f.name || '', rows: rows, at: Date.now() };
+    try { aud('جرد الشركات', key == 'act' ? 'رصيد فعلي' : 'رصيد دفتري', '', rows.length + ' صنف · ' + (f.name || '')) } catch (e) { }
+    render()
+  };
+  var name = String(f.name || '').toLowerCase();
+  if (/\.xlsx?$/.test(name)) {
+    upLoadXLSX(function (err) {
+      if (err) { done({ errs: ['قراءة Excel محتاجة إنترنت أول مرة. حوّل الملف لـ CSV وجرّب.'] }); return }
+      try {
+        var fr = new FileReader();
+        fr.onload = function () {
+          try {
+            var wb = window.XLSX.read(new Uint8Array(fr.result), { type: 'array' });
+            var ws = wb.Sheets[wb.SheetNames[0]];
+            done(svCntRows(window.XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' })))
+          } catch (e) { done({ errs: ['الملف مش مقروء كـ Excel: ' + e.message] }) }
+        };
+        fr.readAsArrayBuffer(f)
+      } catch (e) { done({ errs: ['تعذّر قراءة الملف'] }) }
+    });
+    return
+  }
+  var fr2 = new FileReader();
+  fr2.onload = function () {
+    try {
+      var txt = upDecode(fr2.result);
+      done(svCntRows(/\.html?$/.test(name) ? svHtmlRows(txt) : upCsvRows(txt)))
+    } catch (e) { done({ errs: ['تعذّر قراءة الملف'] }) }
+  };
+  fr2.readAsArrayBuffer(f)
+}
+function svCoPick(side) {
+  var el = document.getElementById('sv_co_' + (side == 'act' ? 'act' : 'book'));
+  if (el) el.click()
+}
+function svCoDrop(side) {
+  var s = svS(); svCoInit();
+  s.co[(side == 'act' ? 'act' : 'book')] = { file: '', rows: [], at: 0 }; render()
+}
+function svCoCalc() {
+  var c = svCoInit(), idx = svAllIdx();
+  var map = {}, unknown = [];
+  var add = function (rows, side) {
+    (rows || []).forEach(function (r) {
+      var q = spn(r.q);
+      if (!r.key || r.state != 'ok') { unknown.push({ side: side, n: r.n || '', c: r.c || '', q: q, why: r.why || 'مش متطابق' }); return }
+      var e = map[r.key] = map[r.key] || { key: r.key, book: 0, act: 0, dup: 0 };
+      if (side == 'book') { if (e.bookSeen) e.dup++; e.book += q; e.bookSeen = 1 }
+      else { if (e.actSeen) e.dup++; e.act += q; e.actSeen = 1 }
+    })
+  };
+  add((c.book || {}).rows, 'book');
+  add((c.act || {}).rows, 'act');
+  var rows = [], shortQ = 0, shortV = 0, overQ = 0, overV = 0, val = 0;
+  Object.keys(map).forEach(function (k) {
+    var e = map[k], it = idx[k] || {};
+    var price = spn(it.lastPrice || it.cost || 0);
+    var diff = r2(e.act - e.book), dv = r2(diff * price);
+    e.name = it.name || svKeyLabel(k); e.code = it.code || ''; e.price = price;
+    e.diff = diff; e.diffVal = dv; e.value = r2(e.book * price);
+    if (diff < -0.004) { shortQ = r2(shortQ + diff); shortV = r2(shortV + dv) }
+    else if (diff > 0.004) { overQ = r2(overQ + diff); overV = r2(overV + dv) }
+    rows.push(e)
+  });
+  rows.sort(function (a, b) { return Math.abs(b.diffVal) - Math.abs(a.diffVal) });
+  return {
+    rows: rows, unknown: unknown, shortQ: shortQ, shortV: shortV, overQ: overQ, overV: overV,
+    nBook: ((c.book || {}).rows || []).length, nAct: ((c.act || {}).rows || []).length,
+    bookFile: (c.book || {}).file || '', actFile: (c.act || {}).file || ''
+  }
+}
+function svCoTableRows(R) {
+  var out = [['الصنف', 'الكود', 'الرصيد الدفتري', 'الرصيد الفعلي', 'الفرق', 'آخر سعر شراء', 'قيمة الفرق']];
+  R.rows.forEach(function (e) {
+    out.push([e.name || svKeyLabel(e.key), e.code || '', xlNum(e.book), xlNum(e.act), xlNum(e.diff), xlNum(e.price), xlNum(e.diffVal)])
+  });
+  out.push([]);
+  out.push(['إجمالي العجز', xlNum(R.shortQ), 'قيمته', xlNum(R.shortV)]);
+  out.push(['إجمالي الزيادة', xlNum(R.overQ), 'قيمته', xlNum(R.overV)]);
+  return out
+}
+function svCoSheetHTML(R) {
+  var rows = R.rows.map(function (e) {
+    var d = e.diff < -0.004 ? '<b style="color:#b91c1c">' + f2(e.diff) + '</b>' : (e.diff > 0.004 ? '<b style="color:#1d7a46">+' + f2(e.diff) + '</b>' : '0.00');
+    var dv = e.diffVal < -0.004 ? '<b style="color:#b91c1c">' + f2(e.diffVal) + '</b>' : (e.diffVal > 0.004 ? '<b style="color:#1d7a46">+' + f2(e.diffVal) + '</b>' : '0.00');
+    return '<tr><td>' + esc(e.name || svKeyLabel(e.key)) + '</td><td dir="ltr">' + esc(e.code || '') + '</td>' +
+      '<td class="n">' + f2(e.book) + '</td><td class="n">' + f2(e.act) + '</td><td class="n">' + d + '</td>' +
+      '<td class="n">' + f2(e.price) + '</td><td class="n">' + dv + '</td></tr>'
+  }).join('');
+  return '<div class="st">' + sheetHead('تقرير جرد الشركات',
+    '<div>الرصيد الدفتري: <span dir="ltr">' + esc(R.bookFile || '—') + '</span></div>' +
+    '<div>الرصيد الفعلي: <span dir="ltr">' + esc(R.actFile || '—') + '</span></div>' +
+    '<div>تاريخ الطباعة: <span dir="ltr">' + today + '</span></div>') +
+    '<div class="stnote">الفرق = الرصيد الفعلي − الرصيد الدفتري. بالسالب = عجز، بالموجب = زيادة، وقيمته = الكمية × آخر سعر شراء.</div>' +
+    '<table class="sttbl"><thead><tr><th>الصنف</th><th>الكود</th><th>الرصيد الدفتري</th><th>الرصيد الفعلي</th><th>الفرق</th><th>آخر سعر شراء</th><th>قيمة الفرق</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="7" class="c">مفيش أصناف متطابقة</td></tr>') +
+    '<tr class="tot"><td colspan="4" class="c">إجمالي العجز / الزيادة</td><td class="n">' + f2(R.shortQ) + ' / ' + f2(R.overQ) + '</td><td></td><td class="n">' + f2(R.shortV) + ' / ' + f2(R.overV) + '</td></tr></tbody></table></div>'
+}
+function svCoXl() {
+  var R = svCoCalc();
+  var head = [['تقرير جرد الشركات'], ['الشركة', coName()],
+    ['الرصيد الدفتري', R.bookFile || ''], ['الرصيد الفعلي', R.actFile || ''], ['تاريخ التصدير', xlDateTag()], []];
+  xlBookDownload('جرد-الشركات-' + xlDateTag() + '.xlsx',
+    [{ name: 'جرد الشركات', rows: head.concat(svCoTableRows(R)), widths: [30, 14, 16, 16, 12, 14, 14] }]);
+  try { aud('تصدير Excel جرد الشركات', '', '', R.rows.length + ' صنف') } catch (e) { }
+}
+function svCoView(s) {
+  var c = svCoInit(), R = svCoCalc();
+  var ready = (R.nBook > 0 && R.nAct > 0);
+  var fileCard = '<div class="card"><div class="hd">شيتين: الرصيد الدفتري للشركة + الرصيد الفعلي</div>' +
+    '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">' +
+    '<div style="flex:1 1 320px"><label class="mut" style="display:block;font-size:12px">١) شيت الرصيد الدفتري (من الشركة)</label>' +
+    '<div class="row" style="gap:6px;flex-wrap:wrap"><input type="file" id="sv_co_book" accept=".csv,.txt,.xlsx,.xls,.html,.htm" style="max-width:230px" onchange="svCoRead(this,\'book\')">' +
+    '<button class="sm pri" onclick="svCoPick(\'book\')">اقرأ الشيت</button>' +
+    (c.book.file ? '<span class="tag t-ok">' + esc(c.book.file) + ' · ' + (c.book.rows || []).length + ' صنف</span><button class="sm no" onclick="svCoDrop(\'book\')">امسح</button>' : '') +
+    '</div></div>' +
+    '<div style="flex:1 1 320px"><label class="mut" style="display:block;font-size:12px">٢) شيت الرصيد الفعلي (الجرد الفعلي)</label>' +
+    '<div class="row" style="gap:6px;flex-wrap:wrap"><input type="file" id="sv_co_act" accept=".csv,.txt,.xlsx,.xls,.html,.htm" style="max-width:230px" onchange="svCoRead(this,\'act\')">' +
+    '<button class="sm pri" onclick="svCoPick(\'act\')">اقرأ الشيت</button>' +
+    (c.act.file ? '<span class="tag t-ok">' + esc(c.act.file) + ' · ' + (c.act.rows || []).length + ' صنف</span><button class="sm no" onclick="svCoDrop(\'act\')">امسح</button>' : '') +
+    '</div></div>' +
+    '</div>' +
+    '<div class="hint" style="margin-top:6px">الشيت لازم يكون فيه: الصنف · الكمية — والكود لو موجود. الربط بالكود الأول وبعدين بالاسم المطبّع. الفرق = فعلي − دفتري، وقيمته بآخر سعر شراء من فواتير الشراء.</div>' +
+    (s.busy ? '<div class="hint">بيقرا…</div>' : '') +
+    (s.coErr ? '<div class="err show" style="margin-top:6px">' + esc(s.coErr) + '</div>' : '') +
+    '</div>';
+  var rows = svCapList(R.rows).map(function (e) {
+    var d = e.diff < -0.004 ? '<span style="color:#b91c1c">' + f2(e.diff) + '</span>' : (e.diff > 0.004 ? '<span style="color:#1d7a46">+' + f2(e.diff) + '</span>' : '0.00');
+    var dv = e.diffVal < -0.004 ? '<span style="color:#b91c1c">' + f2(e.diffVal) + '</span>' : (e.diffVal > 0.004 ? '<span style="color:#1d7a46">+' + f2(e.diffVal) + '</span>' : '0.00');
+    return '<tr><td>' + esc(e.name || svKeyLabel(e.key)) + '</td><td dir="ltr" class="c">' + esc(e.code || '') + '</td>' +
+      '<td class="n">' + f2(e.book) + '</td><td class="n">' + f2(e.act) + '</td>' +
+      '<td class="n b">' + d + '</td><td class="n">' + f2(e.price) + '</td><td class="n">' + dv + '</td></tr>'
+  }).join('');
+  var unk = R.unknown.length ? '<div class="card"><div class="hd">أصناف مش متطابقة (' + R.unknown.length + ')</div>' +
+    '<div class="hint">الصفوف دي مالهاش كود أو اسم مطابق في فواتير الشراء، فمش داخلة في حساب العجز والزيادة لحد ما تتطابق.</div>' +
+    '<div class="sc"><table class="spt sptw"><thead><tr><th>الشيت</th><th>الصنف</th><th class="c">الكود</th><th class="n">الكمية</th><th>السبب</th></tr></thead><tbody>' +
+    svCapList(R.unknown).map(function (u) {
+      return '<tr><td class="mut">' + (u.side == 'act' ? 'فعلي' : 'دفتري') + '</td><td>' + esc(u.n) + '</td><td dir="ltr" class="c">' + esc(u.c) + '</td>' +
+        '<td class="n">' + f2(u.q) + '</td><td class="mut" style="font-size:11px">' + esc(u.why) + '</td></tr>'
+    }).join('') + '</tbody></table></div>' + svCapNote(Math.min(R.unknown.length, 250), R.unknown.length) + '</div>' : '';
+  return svNoPurBanner() + fileCard +
+    (ready ? ('<div class="kpis">' +
+      '<div class="kpi accent"><div class="kpi-l">إجمالي قيمة العجز</div><div class="kpi-v" style="color:#b91c1c">' + f2(R.shortV) + '</div></div>' +
+      '<div class="kpi"><div class="kpi-l">إجمالي كمية العجز</div><div class="kpi-v">' + f2(Math.abs(R.shortQ)) + '</div></div>' +
+      '<div class="kpi"><div class="kpi-l">إجمالي قيمة الزيادة</div><div class="kpi-v" style="color:#1d7a46">' + f2(R.overV) + '</div></div>' +
+      '<div class="kpi"><div class="kpi-l">إجمالي كمية الزيادة</div><div class="kpi-v">' + f2(R.overQ) + '</div></div></div>' +
+      '<div class="card"><div class="hd">الفرق بين الرصيد الدفتري والفعلي · القيمة بآخر سعر شراء</div>' +
+      '<div class="row" style="gap:6px;margin-bottom:6px"><button class="sm" onclick="svCoXl()">Excel</button>' +
+      '<button class="sm" onclick="pdfSheetHTML(svCoSheetHTML(svCoCalc()),\'جرد-الشركات.pdf\',\'جرد الشركات\')">PDF</button>' +
+      '<button class="sm" onclick="doPrintSheet(svCoSheetHTML(svCoCalc()))">طباعة</button></div>' +
+      '<div class="sc"><table class="spt sptw"><thead><tr><th>الصنف</th><th class="c">الكود</th><th class="n">الرصيد الدفتري</th><th class="n">الرصيد الفعلي</th><th class="n">الفرق</th><th class="n">آخر سعر شراء</th><th class="n">قيمة الفرق</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="7" class="mut">مفيش أصناف متطابقة بين الشيتين.</td></tr>') + '</tbody></table></div>' +
+      svCapNote(Math.min(R.rows.length, 250), R.rows.length) + '</div>' + unk)
+      : ('<div class="card warnc"><div><b>محتاج الشيتين مع بعض.</b> ارفع شيت الرصيد الدفتري وشيت الرصيد الفعلي، وبعدها المقارنة تظهر لوحدها.</div></div>' +
+        (R.nBook || R.nAct ? '<div class="hint">اللي مرفوع لحد دلوقتي: ' + (R.nBook ? 'دفتري (' + R.nBook + ' صنف)' : '') + (R.nBook && R.nAct ? ' + ' : '') + (R.nAct ? 'فعلي (' + R.nAct + ' صنف)' : '') + '</div>' : '')))
 }
 
 /* ===== قيود أوراق الدفع وبنك مصر والفروقات =====
@@ -14715,6 +14951,69 @@ try{
 }catch(e){}
 
 try{if(document.body){showSavedErr();showSteps()}else document.addEventListener('DOMContentLoaded',function(){showSavedErr();showSteps()})}catch(e){}
+
+/* ===== تثبيت بشاير كتطبيق على الموبايل =====
+   أندرويد/كروم: بنمسك حدث beforeinstallprompt ونشغّله من زرار «ثبّت التطبيق».
+   آيفون/سفاري: مفيش حدث زي ده، فبنعرض الخطوات (مشاركة ← إضافة إلى الشاشة الرئيسية).
+   الكارت بيختفي لو التطبيق مفتوح standalone أو لو المستخدم دوس «مش دلوقتي». */
+var PWA_PROMPT = null, PWA_DONE = false;
+function pwaStandalone() {
+  try {
+    if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
+    if (window.navigator && window.navigator.standalone === true) return true
+  } catch (e) { }
+  return false
+}
+function pwaIOS() {
+  try {
+    var ua = navigator.userAgent || '';
+    if (/iPad|iPhone|iPod/.test(ua)) return true;
+    if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) return true
+  } catch (e) { }
+  return false
+}
+function pwaOff() { try { return localStorage.getItem('bz_a2hs') === 'off' } catch (e) { return false } }
+function pwaHide() { try { localStorage.setItem('bz_a2hs', 'off') } catch (e) { } try { render() } catch (e) { } }
+function pwaAsk() {
+  if (PWA_PROMPT) { try { PWA_PROMPT.prompt() } catch (e) { } return }
+  A.pwaSteps = 1; try { render() } catch (e) { }
+}
+function pwaCardHTML() {
+  if (PWA_DONE || pwaStandalone() || pwaOff()) return '';
+  var ios = pwaIOS(), steps = A.pwaSteps || (!PWA_PROMPT && ios);
+  var body;
+  if (PWA_PROMPT) {
+    body = '<div class="hint">دوس «ثبّت التطبيق» وهيضيف أيقونة بشاير على شاشة موبايلك. بعد كده بتفتح من الأيقونة زي أي تطبيق، من غير شريط المتصفح.</div>' +
+      '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">' +
+      '<button class="sm pri" onclick="pwaAsk()">ثبّت التطبيق</button>' +
+      '<button class="sm" onclick="pwaHide()">مش دلوقتي</button></div>'
+  } else if (steps) {
+    body = '<div class="hint">' + (ios
+      ? 'على الآيفون: ١) دوس زرار المشاركة في سفاري (المربع اللي فوقه سهم) · ٢) اختار «إضافة إلى الشاشة الرئيسية» · ٣) دوس «إضافة».'
+      : 'من قائمة المتصفح (⋮) اختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».') +
+      '</div><div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">' +
+      '<button class="sm" onclick="pwaHide()">تمام</button></div>'
+  } else {
+    body = '<div class="hint">افتح بشاير من متصفح الموبايل، وبعدين اختار «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية» من قائمة المتصفح.</div>' +
+      '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">' +
+      '<button class="sm" onclick="pwaAsk()">إزاي أثبته؟</button>' +
+      '<button class="sm" onclick="pwaHide()">مش دلوقتي</button></div>'
+  }
+  return '<div class="dcard"><div class="dcard-h">ثبّت بشاير على الموبايل</div>' + body + '</div>'
+}
+try {
+  window.addEventListener('beforeinstallprompt', function (e) {
+    try { e.preventDefault() } catch (_) { }
+    PWA_PROMPT = e;
+    try { render() } catch (_) { }
+  })
+} catch (e) { }
+try {
+  window.addEventListener('appinstalled', function () {
+    PWA_DONE = true; PWA_PROMPT = null;
+    try { render() } catch (_) { }
+  })
+} catch (e) { }
 
 </script>
 <script>
