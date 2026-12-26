@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="vfb779850e8";
+var BUILD="v7d2c41ab90";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -9536,12 +9536,14 @@ function ocrCard(s) {
 function ckRBlank(){return{under:[],bank:[],rep:null,busy:0,errs:[],done:null,nameU:'',nameB:'',bankMeta:null,underMeta:null}}
 function ckR(){if(!A.ckr)A.ckr=ckRBlank();return A.ckr}
 /* ---------- تصنيف حركات البنك اللي مالهاش شيك ---------- */
-var CK_CATS=[['visa','فيزا وباتش'],['transfer','تحويلات'],['fees','مصاريف وعمولات'],['other','غير محدد']];
+var CK_CATS=[['cheque','شيكات'],['visa','فيزا وباتش'],['transfer','تحويلات'],['fees','مصاريف وعمولات'],['other','غير محدد']];
 function ckCatGuess(b){
  var t=((b.desc||'')+' '+(b.ref||'')).toLowerCase();
+ if(/شيك|cheque|chq|in-house/.test(t))return'cheque';
  if(/عمول|مصاريف|رسوم|دمغ|مصروف|commission|fee|charges|stamp/.test(t))return'fees';
- if(/فيزا|بطاق|ماكين|pos|visa|master|meeza|ميزه|امريكان|settle|batch|باتش|تسويه/.test(t))return'visa';
- if(/تحويل|حواله|حوالة|transfer|wire|ach|rtgs|swift|مستفيد|ايداع|إيداع/.test(t))return'transfer';
+ /* \bpos\b مش pos: كلمة deposit فيها pos وكانت بتتصنف «فيزا وباتش» غلط */
+ if(/فيزا|بطاق|ماكين|\bpos\b|visa|master|meeza|ميزه|امريكان|settle|batch|باتش|تسويه/.test(t))return'visa';
+ if(/تحويل|حواله|حوالة|transfer|wire|ach|rtgs|swift|مستفيد|ايداع|إيداع|deposit/.test(t))return'transfer';
  return'other'}
 function ckCatKey(b){return [String(b.date||''),String(b.ref||'').trim(),r2(spn(b.debit)),r2(spn(b.credit))].join('|')}
 function ckCat(b){var m=(A.ckCls||{}),k=ckCatKey(b);return m[k]||ckCatGuess(b)}
@@ -9552,7 +9554,7 @@ function ckCatSet(key,v){
  render()}
 function ckCatLabel(c){for(var i=0;i<CK_CATS.length;i++)if(CK_CATS[i][0]==c)return CK_CATS[i][1];return'غير محدد'}
 function ckCatSum(rows){
- var m={visa:{n:0,t:0},transfer:{n:0,t:0},fees:{n:0,t:0},other:{n:0,t:0}};
+ var m={};CK_CATS.forEach(function(c){m[c[0]]={n:0,t:0}});
  (rows||[]).forEach(function(b){var c=ckCat(b);if(!m[c])c='other';m[c].n++;m[c].t=r2(m[c].t+spn(b.debit))});
  return m}
 /* ---------- طباعة التقريرين ---------- */
@@ -9696,7 +9698,13 @@ function ckDueSet(k,v){
   function(){render();toast('تعذّر حفظ الاستحقاق')})}
 function ckDigits(s){return String(s==null?'':s).replace(/[^\d]/g,'')}
 function ckStrip0(s){return ckDigits(s).replace(/^0+/,'')}
-function ckNum(s){return spn(String(s==null?'':s).replace(/[()]/g,'').replace(/[^\d.,\-]/g,''))}
+function ckNum(s){
+ /* الأرقام العربية والفواصل العربية بتتحول الأول — تقارير ترو ساعات بتطلع أرقام عربية */
+ var t=ckArDig(String(s==null?'':s)).replace(/[()]/g,'').replace(/[\u066C\u060C]/g,'').replace(/\u066B/g,'.').replace(/[^\d.,\-]/g,'');
+ var lc=t.lastIndexOf(','),ld=t.lastIndexOf('.');
+ if(lc>-1&&ld>-1&&lc>ld)t=t.replace(/\./g,'').replace(/,/g,'.');
+ else t=t.replace(/,/g,'');
+ return spn(t)}
 /* ---------- قراءة الملفات إلى صفوف ---------- */
 function ckGridFromHtml(text){
  var rows=upRowsFromHtml(text),out=[],maxc=0;
@@ -10120,15 +10128,17 @@ function ckParseUnder(rows){
  for(var i=0;i<Math.min(rows.length,20);i++){
   var r=(rows[i]||[]).map(upNorm),hit={};
   for(var j=0;j<r.length;j++){
-   if(r[j]=='بيان'&&hit.desc==null)hit.desc=j;
-   if((r[j]=='حركه مدين'||r[j]=='حركة مدين')&&hit.debit==null)hit.debit=j;
-   if((r[j]=='حركه دائن'||r[j]=='حركة دائن')&&hit.credit==null)hit.credit=j;
-   if(r[j]=='ملاحظات'&&hit.note==null)hit.note=j;
-   if((r[j]=='ر.المستند'||r[j]=='رقم المستند')&&hit.ref==null)hit.ref=j;
-   if(r[j]=='التاريخ'&&hit.date==null)hit.date=j;
-   if(r[j]=='الرصيد'&&hit.balance==null)hit.balance=j}
-  if(hit.desc!=null&&(hit.debit!=null||hit.credit!=null)){map=hit;hdr=i;break}}
- if(!map)return{list:[],err:'مش لاقي صف عناوين كشف الأوراق (بيان / حركة مدين / حركة دائن).',meta:null};
+   var tc=r[j];if(!tc)continue;
+   if(hit.desc==null&&/(^|\s)(ال)?بيان/.test(tc))hit.desc=j;
+   if(hit.debit==null&&/مدين/.test(tc)&&!/دائن/.test(tc))hit.debit=j;
+   if(hit.credit==null&&/دائن/.test(tc))hit.credit=j;
+   if(hit.note==null&&/ملاحظ/.test(tc))hit.note=j;
+   if(hit.ref==null&&/(المستند|مستند|المرجع|مرجع)/.test(tc))hit.ref=j;
+   if(hit.date==null&&/تاريخ/.test(tc))hit.date=j;
+   if(hit.balance==null&&/رصيد/.test(tc))hit.balance=j;
+   if(hit.amount==null&&/(مبلغ|قيمه|قيمة)/.test(tc)&&!/رصيد/.test(tc))hit.amount=j}
+  if(hit.desc!=null&&(hit.debit!=null||hit.credit!=null||hit.amount!=null)){map=hit;hdr=i;break}}
+ if(!map)return{list:[],err:'مش لاقي صف عناوين كشف الأوراق (بيان + حركة مدين/حركة دائن أو مبلغ).',meta:null};
  var firstDate='',accNo='';
  rows.forEach(function(r){
   (r||[]).forEach(function(c){
@@ -10142,8 +10152,8 @@ function ckParseUnder(rows){
   var row=rows[i]||[];
   var g=function(k){return map[k]==null?'':upCollapse(row[map[k]])};
   var note=g('note'),desc=g('desc');
-  var credit=ckNum(g('credit')),debit=ckNum(g('debit'));
-  var amt=Math.abs(credit||debit);
+  var credit=ckNum(g('credit')),debit=ckNum(g('debit')),samt=ckNum(g('amount'));
+  var amt=Math.abs(credit||debit||samt);
   if(!note&&!desc)continue;
   if(/اجمالي|رصيد اول|رصيد أول/.test(note+' '+desc))continue;
   if(!(amt>0))continue;
@@ -10151,7 +10161,9 @@ function ckParseUnder(rows){
   if(!p.no&&!p.name)continue;
   list.push({no:p.no,name:p.name,due:p.due,guess:p.guess?1:0,amount:r2(amt),entryDate:upDate(g('date'))||g('date'),
    ref:g('ref'),desc:desc,src:'under'})}
- return{list:list,err:'',meta:{accNo:accNo,from:'',to:'',year:stmtYear,month:stmtMonth}}
+ var uerr='';
+ if(!list.length||!list.filter(function(x){return ckStrip0(x.no)}).length)uerr='ملف أوراق الدفع اتقرأ بس مفيش ولا شيك فيه: لازم عمود «ملاحظات» فيه رقم الشيك واسم المورد، وعمود «حركة مدين» أو «حركة دائن» فيه المبلغ. اتأكد إن الملف تقرير أوراق الدفع من ترو لنفس فترة كشف البنك.';
+ return{list:list,err:uerr,meta:{accNo:accNo,from:'',to:'',year:stmtYear,month:stmtMonth}}
 }
 /* ---------- ملف البنك ---------- */
 function ckParseBank(rows){
@@ -10229,7 +10241,7 @@ function ckMatch(under,bank,meta){
   if(!due||guess)return true;
   for(var i=0;i<(dates||[]).length;i++){var d=dates[i];if(d&&d<due)return false}
   return true};
- var refHit=function(b,u){return ckRefHas(b.ref,u.no)||ckDigits(b.desc).indexOf(ckStrip0(u.no))>-1};
+ var refHit=function(b,u){var nn=ckStrip0(u.no);if(!nn)return false;return ckRefHas(b.ref,u.no)||ckDigits(b.desc).indexOf(nn)>-1};
  var groups=ckBankGroups(bank);
  work.forEach(function(w){
   if(w.st)return;
@@ -10292,11 +10304,17 @@ function ckMatch(under,bank,meta){
    /* ترتيب صف الكشف في ملف البنك — عشان القيود تطلع بنفس ترتيب الرفع */
    bankIdx:(w.bidx==null?-1:w.bidx),
    regId:rg?rg.id:'',regStatus:rg?rg.status:''}});
+ var uAmt={};
+ (under||[]).forEach(function(u){var k=ckStrip0(u.no);if(k&&uAmt[k]==null)uAmt[k]=spn(u.amount)});
  var bankOnly=[];
  (bank||[]).forEach(function(b,i){
   if(used[i])return;
   if(!(b.debit>0))return;
-  if(/شيك|cheque/i.test(b.desc)||/^001\d{9,}$/.test(ckDigits(b.ref)))bankOnly.push(b)});
+  if(/شيك|cheque/i.test(b.desc)||/^001\d{9,}$/.test(ckDigits(b.ref))){
+   var bn=ckNoFromRef(b.ref)||'',hit=(bn&&uAmt[bn]!=null);
+   var o={};for(var q in b)o[q]=b[q];
+   o.ck=bn;o.uHas=hit?1:0;o.uAmt=hit?uAmt[bn]:null;
+   bankOnly.push(o)}});
  var tot=function(arr,f){return r2(arr.reduce(function(s,x){return s+spn(f(x))},0))};
  var collected=rows.filter(function(r){return r.status=='collected'});
  var openRows=rows.filter(function(r){return r.status=='open'});
@@ -10407,16 +10425,18 @@ function ckRCard(){
    det+='<div class="hd" style="margin-top:10px">حركات في البنك مالهاش شيك في التقرير ('+rep.bankOnly.length+')</div>'+
     '<div class="upgrid">'+CK_CATS.map(function(c){
       return upCellS(c[1],SM[c[0]].n+' · '+f2(SM[c[0]].t),c[0]=='other'&&SM.other.n?3:0)}).join('')+'</div>'+
-    '<div class="sc"><table class="spt"><thead><tr><th>التاريخ</th><th>البيان</th><th>رقم المستند</th><th>مدين</th><th>التصنيف</th></tr></thead><tbody>'+
+    '<div class="sc"><table class="spt"><thead><tr><th>التاريخ</th><th>البيان</th><th>رقم المستند</th><th>مدين</th><th>الشيك في تقرير أوراق الدفع</th><th>التصنيف</th></tr></thead><tbody>'+
     rep.bankOnly.map(function(b){
      var k=ckCatKey(b),cat=ckCat(b),manual=!!((A.ckCls||{})[k]);
+     var inRep=!b.ck?'<span class="mut">رقم غير مقروء</span>':(b.uHas?'<span class="tag t-ok">موجود · '+f2(b.uAmt)+'</span>':'<span class="tag t-bad">مش في التقرير</span>');
      return'<tr><td dir="ltr">'+esc(b.date||'')+'</td><td>'+esc((b.desc||'').slice(0,70))+'</td><td dir="ltr">'+esc(b.ref||'')+'</td>'+
-      '<td class="n">'+f2(b.debit)+'</td><td>'+
+      '<td class="n">'+f2(b.debit)+'</td><td>'+inRep+'</td><td>'+
       '<select class="spi" style="min-width:150px" onchange="ckCatSet(\''+esc(k).replace(/'/g,'')+'\',this.value)">'+
       CK_CATS.map(function(c){return'<option value="'+c[0]+'"'+(cat==c[0]?' selected':'')+'>'+c[1]+'</option>'}).join('')+
       '</select>'+(manual?' <span class="tag t-ok">تصنيفك</span>':'')+'</td></tr>'}).join('')+
     '</tbody></table></div>'+
-    '<div class="hint">التصنيف بيتحدد من بيان الحركة (فيزا/باتش، تحويل، مصاريف وعمولات)، واللي مش واضح بيروح «غير محدد» — وتقدر تغيّره من القايمة، والاختيار بيتحفظ.</div>'}}
+    '<div class="hint">عمود «الشيك في تقرير أوراق الدفع» بيقولك سبب عدم المطابقة: «مش في التقرير» يعني رقم الشيك مش موجود في ملف أوراق الدفع اللي اترفع (ملف تاني أو فترة تانية)، و«موجود · المبلغ» يعني الرقم موجود بس المبلغ مختلف — راجع الشيك ده في التقرير.</div>'+
+    '<div class="hint">التصنيف بيتحدد من بيان الحركة (شيك، فيزا/باتش، تحويل، مصاريف وعمولات)، واللي مش واضح بيروح «غير محدد» — وتقدر تغيّره من القايمة، والاختيار بيتحفظ.</div>'}}
  return(typeof upLogHTML=='function'?upLogHTML('cku','ملف الشيكات تحت التحصيل')+upLogHTML('bank','ملف حساب البنك'):'')+
   '<div class="card"><div class="hd">مقاصة الشيكات (تحت التحصيل ↔ البنك)</div>'+
   '<div class="row"><label class="mut">ملف الشيكات تحت التحصيل</label><input type="file" id="ckr_u" accept=".html,.htm,.csv,.txt,.xlsx,.xls" style="max-width:200px">'+
