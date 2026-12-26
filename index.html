@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v5e27b3c9a1";
+var BUILD="v8a41d6f2c7";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -3032,7 +3032,8 @@ async function loadData(){
  try{
   var cks=await FS.getDoc(FS.doc(DB,'ckrec/state'));
   if(cks.exists()){var cd=cks.data()||{};A.ckState={at:cd.at||0,cheques:cd.cheques||{}}}
- }catch(e){}
+  A.ckStateOk=true;
+ }catch(e){A.ckStateOk=false}
  try{
   var cl=await FS.getDoc(FS.doc(DB,'ckrec/cls'));
   A.ckCls=(cl&&cl.exists()&&cl.data()&&cl.data().map)||{};
@@ -9582,11 +9583,28 @@ function ckStateLoad(){
  try{
   return FS.getDoc(FS.doc(DB,'ckrec/state')).then(function(sn){
    if(sn.exists()){var d=sn.data()||{};A.ckState={at:d.at||0,cheques:d.cheques||{}}}
-   return ckAliasLoad()},function(){return ckAliasLoad()})
- }catch(e){return Promise.resolve(ckState())}}
+   A.ckStateOk=true;                       /* السجل اتقرأ — الحفظ آمن */
+   return ckAliasLoad()},function(){A.ckStateOk=false;return ckAliasLoad()})
+ }catch(e){A.ckStateOk=false;return Promise.resolve(ckState())}}
 function ckStateSave(){
  var st=ckState();st.at=Date.now();
- try{return W('ckrec/state',{at:st.at,cheques:st.cheques})}catch(e){return Promise.resolve()}}
+ var local=st.cheques||{};
+ /* ممنوع نكتب فوق سجل مش مقروء — كده رفع واحد بيفقد كل الرفعات القديمة */
+ if(A.ckStateOk===false)return Promise.resolve(false);
+ try{
+  /* بنقرا نسخة السيرفر وبنضمها: أي شيك قديم أو اتضاف من جهاز تاني بيفضل */
+  return FS.getDoc(FS.doc(DB,'ckrec/state')).then(function(sn){
+   var remote=(sn&&sn.exists()&&(sn.data()||{}).cheques)||{};
+   var merged={},k;
+   for(k in remote)merged[k]=remote[k];
+   for(k in local)merged[k]=local[k];      /* اللي عندنا أحدث بيغلب */
+   st.cheques=merged;A.ckStateOk=true;
+   return W('ckrec/state',{at:st.at,cheques:merged});
+  },function(){
+   if(A.ckStateOk===false)return false;
+   return W('ckrec/state',{at:st.at,cheques:local});
+  });
+ }catch(e){return Promise.resolve()}}
 /* ---------- كلمات الربط: كل مورد ليه كلمات، أي اسم فيه واحدة منهم يتربط بيه ---------- */
 function spKwList(sp){
  var k=(sp&&sp.kw)||[];
@@ -10523,6 +10541,7 @@ function ckrRead(){
   if(!U.list.length&&!B.list.length){r.errs.push('مفيش صفوف اتقرأت من الملف'+(fu?'ين':'') );render();return}
   /* السجل المحفوظ بيتقرأ الأول عشان الشيكات القديمة تدخل المطابقة مع كشف البنك الجديد */
   ckStateLoad().then(function(){
+   if(A.ckStateOk===false)r.errs.push('تعذّر قراءة سجل الشيكات المحفوظ — المطابقة اتعملت على الملفات بس، ومفيش أي حاجة اتكتبت فوق السجل. جرّب تحديث الصفحة وأعد الرفع.');
    try{r.rep=ckMatch(r.under,r.bank,B.meta)}catch(e){r.rep=null}
    try{r.merge=ckStateMerge((r.rep&&(r.rep.allRows||r.rep.rows))||[])}catch(e){}
    ckStateSave().then(function(){render()},function(){render()});
