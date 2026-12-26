@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v8a41d6f2c7";
+var BUILD="v6f93c1d5ae";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -10508,7 +10508,104 @@ function ckRCard(){
   (r.done?'<div class="hint" style="margin-top:6px">آخر مقاصة: اتحصّل '+r.done.n+' شيك بإجمالي '+f2(r.done.tot)+' — '+esc(r.done.at||'')+'</div>':'')+
   (r.merge?'<div class="hint" style="margin-top:6px">تحديث السجل: '+r.merge.added+' شيك جديد · '+r.merge.collected+' بقوا متحصّلين · '+r.merge.changed+' اتغيروا · '+r.merge.same+' زي ما هم</div>':'')+
   (r.merge&&typeof ppPostedLine=='function'?ppPostedLine():'')+
-  head+det+'</div>'}
+  head+det+ckFreshHTML()+'</div>'}
+/* ---------- بداية جديدة: مسح سجل الشيكات والقيود والرفعات مع نسخة احتياطية ---------- */
+function ckBackupIdx(){if(!A.ckBk)A.ckBk={items:[]};if(!A.ckBk.items)A.ckBk.items=[];return A.ckBk}
+function ckBackupLast(){var L=ckBackupIdx().items;return L.length?L[L.length-1]:null}
+function ckBackupLoad(){
+ try{
+  return FS.getDoc(FS.doc(DB,'ckrec/backupidx')).then(function(sn){
+   if(sn&&sn.exists()){var d=sn.data()||{};A.ckBk={items:d.items||[]}}
+   return ckBackupIdx()},function(){return ckBackupIdx()})
+ }catch(e){return Promise.resolve(ckBackupIdx())}}
+function ckBackupWhen(t){
+ try{var d=new Date(spn(t)),p2=function(n){return(n<10?'0':'')+n};
+  return p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+d.getFullYear()+' · '+p2(d.getHours())+':'+p2(d.getMinutes())}catch(e){return''}}
+/* كل اللي بيتأثر بالمسح — بيتحفظ في مستند لوحده قبل أي حذف */
+function ckSnapshot(){
+ var cp=function(x){try{return JSON.parse(JSON.stringify(x==null?null:x))}catch(e){return null}};
+ return{at:Date.now(),by:(A.name||A.uid||''),build:(typeof BUILD==='undefined'?'':BUILD),
+  state:cp(A.ckState||{at:0,cheques:{}})||{at:0,cheques:{}},
+  cheques:cp(A.cheques||[])||[],
+  cls:cp(A.ckCls||{})||{},
+  dfsettle:cp(A.dfSettle||{})||{},
+  uplog:{cku:cp((A.uplog||{}).cku),bank:cp((A.uplog||{}).bank)},
+  btx:(A.btx||[]).filter(function(x){return x&&x.cheque}).map(cp).filter(Boolean)}}
+function ckFreshAsk(){A.ckResetAsk=1;A.ckResetWord='';A.ckResetErr='';render()}
+function ckFreshCancel(){A.ckResetAsk=0;A.ckResetWord='';A.ckResetErr='';render()}
+function ckFreshWord(v){A.ckResetWord=v||''}
+function ckFreshGo(){
+ if(A.ckResetBusy)return;
+ if(String(A.ckResetWord||'').trim()!=='مسح'){toast('اكتب كلمة «مسح» الأول');return}
+ var snap=ckSnapshot(),ts=Date.now(),id='backup_'+ts;
+ var nCh=Object.keys((snap.state&&snap.state.cheques)||{}).length,nReg=(snap.cheques||[]).length,nTx=(snap.btx||[]).length;
+ A.ckResetBusy=1;A.ckResetErr='';render();
+ W('ckrec/'+id,snap).then(function(){
+  var idx=ckBackupIdx();
+  idx.items.push({id:id,at:ts,nCheques:nCh,nReg:nReg,nTx:nTx,by:snap.by});
+  if(idx.items.length>15)idx.items=idx.items.slice(-15);
+  return W('ckrec/backupidx',{items:idx.items});
+ }).then(function(){
+  /* النسخة اتكتبت — دلوقتي نمسح (شيكات وبنك بس) */
+  var d=[W('ckrec/state',{at:Date.now(),cheques:{}}),W('ckrec/dfsettle',{items:{}}),W('ckrec/cls',{map:{}})];
+  (snap.cheques||[]).forEach(function(c){if(c&&c.id)d.push(DEL('cheques/'+c.id))});
+  (snap.btx||[]).forEach(function(t){if(t&&t.id)d.push(DEL('btx/'+t.id))});
+  return Promise.all(d);
+ }).then(function(){
+  A.ckState={at:Date.now(),cheques:{}};A.ckStateOk=true;
+  A.cheques=[];A.ckCls={};A.dfSettle={};
+  A.btx=(A.btx||[]).filter(function(x){return !(x&&x.cheque)});
+  A.uplog=A.uplog||{};A.uplog.cku=null;A.uplog.bank=null;
+  try{W('acfg/uplog',{log:A.uplog},{merge:true}).then(null,function(){})}catch(e){}
+  A.ckr=ckRBlank();A.ckrF='all';A.ckResetAsk=0;A.ckResetWord='';A.ckResetBusy=0;
+  try{aud('بداية جديدة لسجل الشيكات','',id,'مسح '+nCh+' شيك · '+nReg+' في السجل')}catch(e){}
+  ckBackupLoad().then(function(){render();toast('اتمسح — النسخة الاحتياطية محفوظة')},function(){render()});
+ },function(){
+  A.ckResetBusy=0;
+  A.ckResetErr='تعذّر حفظ النسخة الاحتياطية — مفيش أي حاجة اتمسحت. جرّب تاني.';
+  render()});
+}
+function ckFreshRestore(){
+ var last=ckBackupLast();
+ if(!last){toast('مفيش نسخة احتياطية');return}
+ if(!confirm('ترجّع سجل الشيكات لحالة '+ckBackupWhen(last.at)+' ('+last.nCheques+' شيك)؟ اللي اتعمل بعد النسخة دي هيتشال.'))return;
+ A.ckResetBusy=1;render();
+ FS.getDoc(FS.doc(DB,'ckrec/'+last.id)).then(function(sn){
+  if(!sn||!sn.exists())throw new Error('no-backup');
+  var s=sn.data()||{},jobs=[];
+  jobs.push(W('ckrec/state',s.state||{at:Date.now(),cheques:{}}));
+  jobs.push(W('ckrec/dfsettle',{items:(s.dfsettle||{})}));
+  jobs.push(W('ckrec/cls',{map:(s.cls||{})}));
+  (s.cheques||[]).forEach(function(c){if(c&&c.id)jobs.push(W('cheques/'+c.id,c,true))});
+  (s.btx||[]).forEach(function(t){if(t&&t.id)jobs.push(W('btx/'+t.id,t,true))});
+  return Promise.all(jobs).then(function(){
+   A.ckState=s.state||{at:Date.now(),cheques:{}};A.ckStateOk=true;
+   A.cheques=s.cheques||[];A.ckCls=s.cls||{};A.dfSettle=s.dfsettle||{};
+   var seen={};(A.btx||[]).forEach(function(x){if(x&&x.id)seen[x.id]=1});
+   (s.btx||[]).forEach(function(t){if(t&&t.id&&!seen[t.id])A.btx.push(t)});
+   A.uplog=A.uplog||{};if(s.uplog){A.uplog.cku=s.uplog.cku||null;A.uplog.bank=s.uplog.bank||null}
+   try{W('acfg/uplog',{log:A.uplog},{merge:true}).then(null,function(){})}catch(e){}
+   A.ckr=ckRBlank();A.ckResetBusy=0;
+   try{aud('رجوع لنسخة احتياطية','',last.id,'نسخة '+ckBackupWhen(last.at))}catch(e){}
+   render();toast('رجعت النسخة الاحتياطية');
+  });
+ }).then(null,function(){A.ckResetBusy=0;render();toast('تعذّر الرجوع للنسخة')});
+}
+function ckFreshHTML(){
+ var last=ckBackupLast();
+ if(!A.ckBk)try{ckBackupLoad().then(function(){try{render()}catch(e){}},function(){})}catch(e){}
+ return'<div class="hd" style="margin-top:12px">بداية جديدة</div>'+
+  '<div class="hint">بيمسح <b>سجل الشيكات والقيود والرفعات</b> بتاعة الشيكات والبنك بس. الموردين والفواتير والمطالبات وعقود الخصم ما بيتلمسوش خالص. وقبل أي مسح بتتحفظ نسخة كاملة في مستند لوحده ومش بتتمسح مع المسح.</div>'+
+  (last?'<div class="hint">آخر نسخة احتياطية: <b dir="ltr">'+esc(ckBackupWhen(last.at))+'</b> · '+upLogN(last.nCheques)+' شيك في السجل · '+upLogN(last.nReg)+' في سجل الشيكات <button class="sm" style="margin-inline-start:6px" onclick="ckFreshRestore()">رجّع النسخة</button></div>'
+       :'<div class="hint">مفيش نسخة احتياطية لسه — أول مسح هيعمل واحدة.</div>')+
+  (A.ckResetErr?'<div class="warnline">'+esc(A.ckResetErr)+'</div>':'')+
+  (A.ckResetAsk
+   ?'<div class="warnline">المسح بيشيل سجل الشيكات والقيود والرفعات كلها. عشان تكمّل، اكتب كلمة <b>مسح</b> في الخانة اللي تحت وبعدين دوس «امسح خلاص». الرجوع الوحيد بعد كده من النسخة الاحتياطية.</div>'+
+    '<div class="row" style="gap:8px;align-items:center">'+
+     '<input class="spi" id="ckresetw" placeholder="اكتب: مسح" style="max-width:180px" oninput="ckFreshWord(this.value)" autocomplete="off">'+
+     '<button class="sm no" onclick="ckFreshGo()"'+(A.ckResetBusy?' disabled':'')+'>'+(A.ckResetBusy?'بيمسح…':'امسح خلاص')+'</button>'+
+     '<button class="sm" onclick="ckFreshCancel()">إلغاء</button></div>'
+   :'<div class="row"><button class="sm no" onclick="ckFreshAsk()">بداية جديدة</button></div>')}
 /* ---------- أوامر ---------- */
 function ckrF(v){A.ckrF=(v||'all');render()}
 /* «نفس الشيك»: رقم الشيك في أوراق الدفع مختلف عن رقم البنك بس المبلغ واحد — رابي بيأكدها بإيده */
