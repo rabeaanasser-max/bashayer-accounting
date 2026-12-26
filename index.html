@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v9c63a0d7b2";
+var BUILD="v5e27b3c9a1";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -10380,7 +10380,7 @@ function ckRCard(){
    upCellS('مش مسجلين في سجل الشيكات',rep.totals.notRegistered)+
    (ckBulkRows().length?upCellS('موردين محتاجين مراجعة',ckBulkRows().length+' شيك',3):'')+
    '</div>'+
-   ((rep.totals.nPending&&rep.totals.nBankOnly)?'<div class="hint" style="margin-top:6px">فيه <b>'+rep.totals.nPending+'</b> شيك في التقرير مالهاش أي حركة في كشف البنك'+
+   ((rep.totals.nAll&&rep.totals.nPending&&rep.totals.nBankOnly)?'<div class="hint" style="margin-top:6px">فيه <b>'+rep.totals.nPending+'</b> شيك في التقرير مالهاش أي حركة في كشف البنك'+
     (m.from||m.to?' (فترة الكشف: '+esc((m.from||'—')+' → '+(m.to||'—'))+')':'')+', و<b>'+rep.totals.nBankOnly+'</b> حركة شيك في البنك مش موجودة في التقرير — يعني الملفين مش لنفس الشيكات. راجع إن تقرير أوراق الدفع وكشف البنك لنفس الفترة.</div>':'')}
  var det='';
  if(rep){
@@ -10474,17 +10474,18 @@ function ckRCard(){
     '<div class="hint">التصنيف بيتحدد من بيان الحركة (شيك، فيزا/باتش، تحويل، مصاريف وعمولات)، واللي مش واضح بيروح «غير محدد» — وتقدر تغيّره من القايمة، والاختيار بيتحفظ.</div>'}}
  return(typeof upLogHTML=='function'?upLogHTML('cku','ملف الشيكات تحت التحصيل')+upLogHTML('bank','ملف حساب البنك'):'')+
   '<div class="card"><div class="hd">مقاصة الشيكات (تحت التحصيل ↔ البنك)</div>'+
-  '<div class="row"><label class="mut">ملف الشيكات تحت التحصيل</label><input type="file" id="ckr_u" accept=".html,.htm,.csv,.txt,.xlsx,.xls" style="max-width:200px">'+
+  '<div class="row"><label class="mut">ملف الشيكات تحت التحصيل <span style="opacity:.7">(اختياري)</span></label><input type="file" id="ckr_u" accept=".html,.htm,.csv,.txt,.xlsx,.xls" style="max-width:200px">'+
    (r.nameU?'<span class="mut">'+esc(r.nameU)+'</span>':'')+'</div>'+
   '<div class="row" style="margin-top:6px"><label class="mut">ملف حساب البنك</label><input type="file" id="ckr_b" accept=".html,.htm,.csv,.txt,.xlsx,.xls" style="max-width:200px">'+
    (r.nameB?'<span class="mut">'+esc(r.nameB)+'</span>':'')+'</div>'+
-  '<div class="row" style="margin-top:8px"><button class="pri sm" onclick="ckrRead()">اقرأ الملفين وطابق</button>'+
+  '<div class="row" style="margin-top:8px"><button class="pri sm" onclick="ckrRead()">اقرأ وطابق</button>'+
    (rep&&rep.collected.length?'<button class="pri sm" onclick="ckrConfirm()">تأكيد تحصيل '+rep.collected.length+' شيك</button>':'')+
    '<button class="sm" onclick="A.nav=\'pp\';A.ppTab=\'paperpay\';render()">قيود أوراق الدفع</button>'+
    (rep?'<button class="sm" onclick="ckrPrint()">طباعة تقرير المقاصة</button>':'')+
    '<button class="sm" onclick="printCkOpen()">تقرير اللي لسه ما اتحصلش</button>'+
    (rep?'<button class="sm" onclick="ckrReset()">مسح</button>':'')+'</div>'+
-  '<div class="hint">بيقرا كشف «أوراق دفع» من النظام (HTML/CSV) وكشف البنك (XLS/XLSX/CSV/HTML). المطابقة بتحتاج التلاتة مع بعض: رقم الشيك + المبلغ + تاريخ الاستحقاق (البنك ما يكونش حصّل قبل الاستحقاق). لو رقم الشيك اتكرر في البنك أو التاريخ مش متوافق، الصف بيتعلّم «مراجعة» وما بيتحولش محصّل. الصف اللي المبلغ فيه واحد والرقم مختلف بيتعلّم «رقم مختلف». ولو الرقمين نفس الأرقام بترتيب مختلف (زي 9764959 و9674959) بيتعلّم «رقم متشابه» وبيظهر زرار «ده نفس الشيك؟» — البرنامج مابيحولوش محصّل لوحده في الحالة دي. عمود «سجل الشيكات» معناه إن الشيك متسجل في سجل شيكات البرنامج، وبيتسجل لوحده لما تأكد التحصيل. الأسماء بتتنقل من الملف بالحرف، وتاريخ الاستحقاق تقدر تعدّله لكل شيك من الجدول.</div>'+
+  '<div class="hint">كشف البنك لوحده كفاية: بيتطابق على سجل الشيكات المحفوظ وبيقفل اللي اتحصل. وملف «أوراق دفع» من النظام (HTML/CSV) اختياري — لو رفعته بيكمّل السجل بالشيكات الجديدة.'+
+  ' كشف البنك بيتقرا XLS/XLSX/CSV/HTML. المطابقة بتحتاج رقم الشيك والمبلغ مع بعض، وتاريخ الاستحقاق كمان (البنك ما يكونش حصّل قبل الاستحقاق). لو رقم الشيك اتكرر في البنك أو التاريخ مش متوافق، الصف بيتعلّم «مراجعة» وما بيتحولش محصّل. الصف اللي المبلغ فيه واحد والرقم مختلف بيتعلّم «رقم مختلف». ولو الرقمين نفس الأرقام بترتيب مختلف (زي 9764959 و9674959) بيتعلّم «رقم متشابه» وبيظهر زرار «ده نفس الشيك؟» — البرنامج مابيحولوش محصّل لوحده في الحالة دي. عمود «سجل الشيكات» معناه إن الشيك متسجل في سجل شيكات البرنامج، وبيتسجل لوحده لما تأكد التحصيل. الأسماء بتتنقل من الملف بالحرف، وتاريخ الاستحقاق تقدر تعدّله لكل شيك من الجدول.</div>'+
   (r.errs&&r.errs.length?'<ul class="upl">'+r.errs.map(function(e){return'<li>'+esc(e)+'</li>'}).join('')+'</ul>':'')+
   (r.done?'<div class="hint" style="margin-top:6px">آخر مقاصة: اتحصّل '+r.done.n+' شيك بإجمالي '+f2(r.done.tot)+' — '+esc(r.done.at||'')+'</div>':'')+
   (r.merge?'<div class="hint" style="margin-top:6px">تحديث السجل: '+r.merge.added+' شيك جديد · '+r.merge.collected+' بقوا متحصّلين · '+r.merge.changed+' اتغيروا · '+r.merge.same+' زي ما هم</div>':'')+
@@ -10504,20 +10505,22 @@ function ckrRead(){
  var u=document.getElementById('ckr_u'),b=document.getElementById('ckr_b');
  var fu=u&&u.files&&u.files[0],fb=b&&b.files&&b.files[0];
  var r=ckR();r.errs=[];r.rep=null;
- if(!fu||!fb){r.errs=['اختار الملفين: ملف الشيكات تحت التحصيل وملف البنك'];render();return}
+ /* كشف البنك لوحده كفاية: المطابقة بتحصل على سجل الشيكات المحفوظ.
+    ملف أوراق الدفع اختياري — لو اترفع بيكمّل السجل بشيكات جديدة. */
+ if(!fb){r.errs=['ارفع كشف البنك'+(fu?' — كشف البنك هو الأساس، وملف أوراق الدفع اختياري':'')];render();return}
  r.busy=1;render();
- Promise.all([ckReadRows(fu),ckReadRows(fb)]).then(function(res){
+ Promise.all([fu?ckReadRows(fu):Promise.resolve(null),ckReadRows(fb)]).then(function(res){
   r.busy=0;
-  if(!res[0]){r.errs.push('تعذّر قراءة ملف الشيكات'+(/xls/.test(fu.name)?' (XLS محتاج إنترنت أول مرة)':''));render();return}
+  if(fu&&!res[0]){r.errs.push('تعذّر قراءة ملف الشيكات'+(/xls/.test(fu.name)?' (XLS محتاج إنترنت أول مرة)':''));render();return}
   if(!res[1]){r.errs.push('تعذّر قراءة ملف البنك'+(/xls/.test(fb.name)?' (XLS محتاج إنترنت أول مرة)':''));render();return}
-  var U=ckParseUnder(res[0]),B=ckParseBank(res[1]);
+  var U=fu?ckParseUnder(res[0]):{list:[],err:'',meta:null},B=ckParseBank(res[1]);
   if(U.err)r.errs.push('ملف الشيكات: '+U.err);
   if(B.err)r.errs.push('ملف البنك: '+B.err);
   r.under=U.list;r.bank=B.list;r.underMeta=U.meta;r.bankMeta=B.meta;
-  r.nameU=fu.name;r.nameB=fb.name;
-  try{upLogRec('cku',fu.name,U.list.length,'شيكات تحت التحصيل')}catch(e){}
+  r.nameU=fu?fu.name:'';r.nameB=fb.name;
+  try{if(fu)upLogRec('cku',fu.name,U.list.length,'شيكات تحت التحصيل')}catch(e){}
   try{upLogRec('bank',fb.name,B.list.length,'حركات حساب البنك')}catch(e){}
-  if(!U.list.length&&!B.list.length){r.errs.push('مفيش صفوف اتقرأت من الملفين');render();return}
+  if(!U.list.length&&!B.list.length){r.errs.push('مفيش صفوف اتقرأت من الملف'+(fu?'ين':'') );render();return}
   /* السجل المحفوظ بيتقرأ الأول عشان الشيكات القديمة تدخل المطابقة مع كشف البنك الجديد */
   ckStateLoad().then(function(){
    try{r.rep=ckMatch(r.under,r.bank,B.meta)}catch(e){r.rep=null}
