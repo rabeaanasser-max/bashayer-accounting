@@ -98,7 +98,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v8b3d1e72";
+var BUILD="v9diag";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -2197,7 +2197,7 @@ function shell(){
    '<div class="me">'+langBtn()+'<span class="who" title="'+esc(A.email||'')+'"><span class="whonm">'+esc(A.name||'')+'</span><span class="verpill" dir="ltr" title="نسخة البرنامج">'+esc(typeof BUILD==='undefined'?'':BUILD)+'</span></span><button class="ghost" onclick="doLogout()">خروج</button></div></header>'+
    '<div class="mobid" dir="ltr" style="display:none">'+esc(A.email||'')+' · '+esc(typeof BUILD==='undefined'?'':BUILD)+'</div>'+
    '<div class="appwrap'+(A.navOff?' navoff':'')+'"><nav class="sidenav">'+side+'<div class="navfoot">بشاير هايبر ماركت · الحسابات · <span dir="ltr">'+esc(typeof BUILD==='undefined'?'':BUILD)+'</span></div></nav>'+
-    '<div class="content">'+loadErrBar()+navSubBar()+view+'</div></div>'+
+    '<div class="content">'+loadErrBar()+diagCard()+navSubBar()+view+'</div></div>'+
    '<nav class="tabbar">'+tabs+'</nav>'+
    '<div class="navsheet" id="navsheet" onclick="navOpen(0)"><div class="ns-in" onclick="event.stopPropagation()">'+
      '<div class="ns-h">كل الأقسام · <span dir="ltr" style="font-size:11px;opacity:.6">'+esc(A.email||'')+' · '+esc(typeof BUILD==='undefined'?'':BUILD)+'</span></div><div class="ns-g">'+more+'</div></div></div>'}
@@ -2980,6 +2980,41 @@ async function readRetry(fn){
   }
   throw e
  }}
+function diagText(){
+ var t=[];
+ try{
+  t.push('الإصدار: '+(typeof BUILD==='undefined'?'':BUILD));
+  t.push('projectId: '+((typeof FB!=='undefined'&&FB&&FB.cfg&&FB.cfg.projectId)||'—'));
+  t.push('uid: '+(A.uid||'—'));
+  t.push('email: '+(A.email||'—'));
+  t.push('authCurrent: '+((typeof AUTH!=='undefined'&&AUTH)?(AUTH.currentUser?('yes '+AUTH.currentUser.uid):'null'):'no-auth'));
+  t.push('sups.length: '+((A.sups||[]).length));
+  t.push('supsDiag: '+((A.supsDiag&&typeof A.supsDiag==='object')?JSON.stringify(A.supsDiag):String(A.supsDiag||'—')));
+  t.push('claims.length: '+((A.claims||[]).length));
+  t.push('cheques.length: '+((A.cheques||[]).length));
+  t.push('users.length: '+((A.users||[]).length));
+  t.push('perm(st): '+(typeof permOf==='function'?permOf('st'):'—'));
+  t.push('loaded: '+A.loaded);
+  t.push('loadErr: '+(A.loadErr||'—'));
+  t.push('A.err: '+(A.err||'—'));
+ }catch(e){t.push('diag error: '+(e&&e.message||e))}
+ return t.join('\n')
+}
+function diagCopy(){
+ var t=diagText();
+ try{
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t);toast('اتنسخ التشخيص')}
+  else{var ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();toast('اتنسخ التشخيص')}
+ }catch(e){toast('مش قادر أنسخ — صوّر الشاشة')}}
+function diagCard(){
+ var show=(A.nav==='dash')||(A.nav==='st'&&!A.sup);
+ if(!show)return'';
+ return '<div class="card" style="margin:6px 0 8px;border:1px dashed #c9c9c9;background:#fcfcfc">'+
+  '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:6px">'+
+   '<b style="font-size:12px">تشخيص القراءة</b>'+
+   '<span style="display:flex;gap:6px"><button class="sm" onclick="diagCopy()">انسخ التشخيص</button>'+
+   '<button class="sm" onclick="loadData()">جرّب تاني</button></span></div>'+
+  '<pre dir="ltr" style="margin:0;font-size:10.5px;line-height:1.7;white-space:pre-wrap;word-break:break-all;color:#444">'+esc(diagText())+'</pre></div>'}
 function loadErrBar(){
  if(!A.loadErr)return'';
  return '<div class="card warnc" style="margin:6px 0 8px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">'+
@@ -3003,14 +3038,16 @@ async function loadData(){
    if(g.turnCfg)A.turnCfg=g.turnCfg;if(g.buyCfg)A.buyCfg=g.buyCfg;if(g.buyadj)A.buyadj=g.buyadj}
  }catch(e){}
  A.ocrKey=ocrKeyLoad();
- A.sups=[];A.all={};
- if(!tabRead('st')){ /* مفيش صلاحية على الموردين: مايحمّلش بياناتهم أصلًا */ }
+ A.sups=[];A.all={};A.supsDiag={state:'start'};
+ if(!tabRead('st')){ A.supsDiag={state:'skipped',code:'no-perm'} /* مفيش صلاحية على الموردين: مايحمّلش بياناتهم أصلًا */ }
  else{
  try{
   var ss=await readRetry(function(){return FS.getDocs(FS.collection(DB,'sups'))});
   ss.docs.forEach(function(d){var x=d.data();x.id=d.id;A.sups.push(x)});
   A.sups.sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')});
- }catch(e){A.sups=[];A.err='تعذّر تحميل الموردين ('+(e.code||'')+')';if(!A.loadErr)A.loadErr='الموردين: '+((e&&e.code)||'')}
+  A.supsDiag={state:'ok',n:ss.docs.length,code:null};
+ }catch(e){A.sups=[];A.err='تعذّر تحميل الموردين ('+(e.code||'')+')';if(!A.loadErr)A.loadErr='الموردين: '+((e&&e.code)||'');
+  A.supsDiag={state:'error',n:0,code:(e&&e.code)||'unknown',msg:String((e&&e.message)||'').slice(0,120)}}
  try{
   var st=await FS.getDocs(FS.collection(DB,'supst'));
   st.docs.forEach(function(d){A.all[d.id]=d.data()});
