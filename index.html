@@ -98,7 +98,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v9diag";
+var BUILD="v10diag";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -2970,16 +2970,71 @@ function aud(act,target,targetName,det){
 /* ---------- تحميل ---------- */
 /* قراءة مع إعادة محاولة واحدة: لو التوكن لسه ما وصلش أو النت رمى، بنجدّد التوكن ونحاول تاني */
 async function readRetry(fn){
- try{ return await fn() }
+ try{ return await withTimeout(fn(),25000,'قراءة') }
  catch(e){
   var c=String((e&&e.code)||'');
   if(/permission-denied|unauthenticated|unavailable|failed-precondition|deadline-exceeded|internal/i.test(c)){
    try{ if(AUTH&&AUTH.currentUser&&AUTH.currentUser.getIdToken) await AUTH.currentUser.getIdToken(true) }catch(_){}
    await new Promise(function(r){setTimeout(r,900)});
-   return await fn();
+   return await withTimeout(fn(),25000,'قراءة');
   }
   throw e
  }}
+/* مهلة لأي وعد: لو حاجة علّقت، بنرجع خطأ timeout بدل ما نستنى للأبد */
+function withTimeout(p,ms,label){
+ return Promise.race([p,new Promise(function(_,rej){setTimeout(function(){rej({code:'timeout',message:'مهلة '+(label||'')+' '+ms+'ms'})},ms)})])
+}
+/* اختبار الاتصال: 3 اختبارات بمهل، وكل واحد بيسجل حالته ومدته */
+function diagNetPush(o){A.diagNet=(A.diagNet||[]);A.diagNet.push(o);try{render()}catch(e){}}
+async function diagNetTest(){
+ if(A.diagBusy)return;
+ A.diagBusy=1;A.diagNet=[];try{render()}catch(e){}
+ var proj=((typeof FB!=='undefined'&&FB&&FB.cfg&&FB.cfg.projectId)||'bashayer--hyper');
+ /* أ) الشبكة عمومًا */
+ var t0=Date.now(),a={t:'أ) شبكة جوجل',state:'run',ms:0,code:''};
+ A.diagNet=[a];try{render()}catch(e){}
+ try{
+  var ac=new AbortController(),to=setTimeout(function(){ac.abort()},8000);
+  await fetch('https://www.gstatic.com/generate_204',{mode:'no-cors',cache:'no-store',signal:ac.signal});
+  clearTimeout(to);a.state='ok';a.ms=Date.now()-t0;a.code='وصل';
+ }catch(e){a.state=(e&&e.name==='AbortError')?'timeout':'error';a.ms=Date.now()-t0;a.code=((e&&e.name)||String(e)).slice(0,40)}
+ try{render()}catch(e){}
+ /* ب) Firestore REST مباشرة بنفس التوكن */
+ var b={t:'ب) Firestore REST',state:'run',ms:0,code:''};
+ A.diagNet.push(b);try{render()}catch(e){}
+ var t1=Date.now(),tk='';
+ try{ if(AUTH&&AUTH.currentUser&&AUTH.currentUser.getIdToken) tk=await AUTH.currentUser.getIdToken() }
+ catch(e){ b.code='توكن: '+((e&&e.code)||(e&&e.name)||'') }
+ try{
+  var ac2=new AbortController(),to2=setTimeout(function(){ac2.abort()},12000);
+  var u2='https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(proj)+'/databases/(default)/documents/sups?pageSize=1';
+  var r2=await fetch(u2,{headers:(tk?{Authorization:'Bearer '+tk}:{}),cache:'no-store',signal:ac2.signal});
+  clearTimeout(to2);
+  b.state=r2.ok?'ok':'error';b.ms=Date.now()-t1;
+  var txt='';try{txt=await r2.text()}catch(_){}
+  var n=0;try{var j=JSON.parse(txt);n=(j&&j.documents)?j.documents.length:0}catch(_){}
+  b.code='HTTP '+r2.status+(r2.ok?(' · مستندات '+n):(' · '+(txt||'').slice(0,60)));
+ }catch(e){b.state=(e&&e.name==='AbortError')?'timeout':'error';b.ms=Date.now()-t1;if(!b.code)b.code=((e&&e.name)||String(e)).slice(0,40)}
+ try{render()}catch(e){}
+ /* ج) نفس قراءة فايربيز الحالية بمهلة 20 ثانية */
+ var c={t:'ج) قراءة SDK',state:'run',ms:0,code:''};
+ A.diagNet.push(c);try{render()}catch(e){}
+ var t2=Date.now();
+ try{
+  var q=await withTimeout(FS.getDocs(FS.collection(DB,'sups')),20000,'قراءة');
+  c.state='ok';c.ms=Date.now()-t2;c.code='مستندات '+q.docs.length;
+ }catch(e){c.state=((e&&e.code)==='timeout')?'timeout':'error';c.ms=Date.now()-t2;c.code=((e&&e.code)||(e&&e.name)||String(e)).slice(0,40)}
+ A.diagBusy=0;try{render()}catch(e){}
+}
+function diagNetRows(){
+ var L=A.diagNet||[];
+ if(!L.length)return'';
+ return '<div style="margin-top:8px">'+L.map(function(x){
+  var st=x.state==='ok'?'نجح':x.state==='run'?'بيجرب…':x.state==='timeout'?'معلّق (مهلة)':'فشل';
+  var col=x.state==='ok'?'#067647':(x.state==='run'?'#8f8f8f':'#b42318');
+  return '<div style="display:flex;gap:8px;justify-content:space-between;align-items:center;border-top:1px solid #eee;padding:4px 0;font-size:11px">'+
+   '<span style="white-space:nowrap">'+esc(x.t)+'</span><span style="color:'+col+';font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:64%">'+st+' · <span dir="ltr">'+(x.ms||0)+'ms</span>'+(x.code?(' · <bdi dir="ltr">'+esc(String(x.code).replace(/\s+/g,' ').slice(0,40))+'</bdi>'):'')+'</span></div>'}).join('')+'</div>'
+}
 function diagText(){
  var t=[];
  try{
@@ -2997,6 +3052,9 @@ function diagText(){
   t.push('loaded: '+A.loaded);
   t.push('loadErr: '+(A.loadErr||'—'));
   t.push('A.err: '+(A.err||'—'));
+  if(A.diagNet&&A.diagNet.length){
+   A.diagNet.forEach(function(x,i){t.push('net'+(i+1)+': '+x.state+' '+(x.ms||0)+'ms'+(x.code?(' '+String(x.code).replace(/\s+/g,' ').slice(0,50)):''))});
+  } else { t.push('net: not-run') }
  }catch(e){t.push('diag error: '+(e&&e.message||e))}
  return t.join('\n')
 }
@@ -3012,9 +3070,10 @@ function diagCard(){
  return '<div class="card" style="margin:6px 0 8px;border:1px dashed #c9c9c9;background:#fcfcfc">'+
   '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:6px">'+
    '<b style="font-size:12px">تشخيص القراءة</b>'+
-   '<span style="display:flex;gap:6px"><button class="sm" onclick="diagCopy()">انسخ التشخيص</button>'+
+   '<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="sm" onclick="diagNetTest()">اختبار الاتصال</button>'+
+   '<button class="sm" onclick="diagCopy()">انسخ التشخيص</button>'+
    '<button class="sm" onclick="loadData()">جرّب تاني</button></span></div>'+
-  '<pre dir="ltr" style="margin:0;font-size:10.5px;line-height:1.7;white-space:pre-wrap;word-break:break-all;color:#444">'+esc(diagText())+'</pre></div>'}
+  '<pre dir="ltr" style="margin:0;font-size:10.5px;line-height:1.7;white-space:pre-wrap;word-break:break-all;color:#444">'+esc(diagText())+'</pre>'+diagNetRows()+'</div>'}
 function loadErrBar(){
  if(!A.loadErr)return'';
  return '<div class="card warnc" style="margin:6px 0 8px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">'+
@@ -3146,7 +3205,7 @@ async function loadData(){
   if(dfs.exists()){var dd=dfs.data()||{};A.dfSettle=dd.items||{}}
  }catch(e){}
  }
- try{await usersLoad()}catch(e){}
+ try{await withTimeout(usersLoad(),25000,'مستخدمين')}catch(e){if(!A.loadErr)A.loadErr='المستخدمين: '+((e&&e.code)||'')}
  A.sales=A.sales||{};A.salesLoaded=A.salesLoaded||{};A.counts=A.counts||[];A.itMap=A.itMap||{};
  if(tabRead('sv')){
  try{
