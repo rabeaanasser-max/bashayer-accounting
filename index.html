@@ -52,7 +52,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v07e74041f3";
+var BUILD="v06378a28";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -10103,19 +10103,19 @@ function ckArDig(s){return String(s==null?'':s)
    وبنعلّم الصف «تقديري» عشان رابي يراجعه ويعدّله لو غلط. */
 function ckNoteParts(note,refDate){
  var t=upCollapse(ckArDig(note));
- var m=t.match(/(\d{1,2})\s*[-\/]\s*(\d{1,2})\s*$/);
- var due='',d=0,mo=0,guess=0;
- if(m){d=+m[1];mo=+m[2];t=t.slice(0,m.index).trim()}
+ var m=t.match(/(\d{1,2})\s*[-\/.]\s*(\d{1,2})(?:\s*[-\/.]\s*(\d{2,4}))?\s*$/);
+ var due='',d=0,mo=0,yr=0,guess=0;
+ if(m){d=+m[1];mo=+m[2];if(m[3]){yr=+m[3];if(yr<100)yr+=2000}t=t.slice(0,m.index).trim()}
  var runs=t.match(/\d{5,}/g)||[];
  var no=runs.length?runs.sort(function(a,b){return b.length-a.length})[0]:'';
  if(no)t=t.replace(no,' ');
  var name=upCollapse(t).replace(/^[\s\/\-\:\.]+|[\s\/\-\:\.]+$/g,'');
  if(d&&mo){
-  var rd=refDate||ymd(new Date()),y=+rd.slice(0,4);
+  var rd=refDate||ymd(new Date()),y=yr||+rd.slice(0,4);
   var mk=function(dd,mm){
    if(mm<1||mm>12||dd<1||dd>31)return null;
    var v=y+'-'+pad(mm)+'-'+pad(dd),dif=(new Date(rd)-new Date(v))/86400000,g=0;
-   if(dif>45){v=(y+1)+'-'+pad(mm)+'-'+pad(dd);g=1}
+   if(!yr&&dif>45){v=(y+1)+'-'+pad(mm)+'-'+pad(dd);g=1}
    return{v:v,g:g}};
   var o1=mk(d,mo),o2=mk(mo,d);
   if(o1&&o2&&d<=12&&mo<=12){
@@ -10131,15 +10131,17 @@ function ckParseUnder(rows){
  for(var i=0;i<Math.min(rows.length,20);i++){
   var r=(rows[i]||[]).map(upNorm),hit={};
   for(var j=0;j<r.length;j++){
-   if(r[j]=='بيان'&&hit.desc==null)hit.desc=j;
-   if((r[j]=='حركه مدين'||r[j]=='حركة مدين')&&hit.debit==null)hit.debit=j;
-   if((r[j]=='حركه دائن'||r[j]=='حركة دائن')&&hit.credit==null)hit.credit=j;
-   if(r[j]=='ملاحظات'&&hit.note==null)hit.note=j;
-   if((r[j]=='ر.المستند'||r[j]=='رقم المستند')&&hit.ref==null)hit.ref=j;
-   if(r[j]=='التاريخ'&&hit.date==null)hit.date=j;
-   if(r[j]=='الرصيد'&&hit.balance==null)hit.balance=j}
-  if(hit.desc!=null&&(hit.debit!=null||hit.credit!=null)){map=hit;hdr=i;break}}
- if(!map)return{list:[],err:'مش لاقي صف عناوين كشف الأوراق (بيان / حركة مدين / حركة دائن).',meta:null};
+   /* «الملاحظات» = «ملاحظات»، «البيان» = «بيان» — بنشيل «ال» من أول العنوان بس */
+   var h=(r[j]||'').replace(/^ال/,'');
+   if(h=='بيان'&&hit.desc==null)hit.desc=j;
+   if((h=='حركه مدين'||h=='مدين')&&hit.debit==null)hit.debit=j;
+   if((h=='حركه دائن'||h=='دائن')&&hit.credit==null)hit.credit=j;
+   if((h=='ملاحظات'||h=='ملاحظه'||h=='بيان')&&hit.note==null)hit.note=j;
+   if((h=='ر.المستند'||h=='رقم المستند')&&hit.ref==null)hit.ref=j;
+   if(h=='تاريخ'&&hit.date==null)hit.date=j;
+   if(h=='رصيد'&&hit.balance==null)hit.balance=j}
+  if((hit.desc!=null||hit.note!=null)&&(hit.debit!=null||hit.credit!=null)){map=hit;hdr=i;break}}
+ if(!map)return{list:[],err:'مش لاقي صف عناوين كشف الأوراق (بيان أو ملاحظات / مدين / دائن).',meta:null};
  var firstDate='',accNo='';
  rows.forEach(function(r){
   (r||[]).forEach(function(c){
@@ -10156,10 +10158,13 @@ function ckParseUnder(rows){
   var credit=ckNum(g('credit')),debit=ckNum(g('debit'));
   var amt=Math.abs(credit||debit);
   if(!note&&!desc)continue;
-  if(/اجمالي|رصيد اول|رصيد أول/.test(note+' '+desc))continue;
+  /* صف الإجمالي/الرصيد الافتتاحي: مفيش تاريخ ومفيش رقم شيك — مش شيك */
+  var nt=upNorm(note+' '+desc);
+  if(/اجمالي|رصيد اول|رصيد افتتاحي/.test(nt))continue;
   if(!(amt>0))continue;
   var p=ckNoteParts(note||desc,firstDate||ymd(new Date()));
   if(!p.no&&!p.name)continue;
+  if(!(upDate(g('date'))||g('date'))&&!p.no)continue;
   list.push({no:p.no,name:p.name,due:p.due,guess:p.guess?1:0,amount:r2(amt),entryDate:upDate(g('date'))||g('date'),
    ref:g('ref'),desc:desc,src:'under'})}
  return{list:list,err:'',meta:{accNo:accNo,from:'',to:'',year:stmtYear,month:stmtMonth}}
