@@ -98,7 +98,7 @@ window.__fbP=(function(){
 <div id="pr"></div>
 <script>
 var FB={};
-var BUILD="v10diag";
+var BUILD="v11";
 /* ===== اللغة: عربي / English ===== */
 var LANG=(function(){try{return localStorage.getItem('bz_lang')==='en'?'en':'ar'}catch(e){return'ar'}})();
 var EN_BRAND='Bashayer Hypermarket';
@@ -2189,7 +2189,8 @@ function shell(){
   return'<button class="tabb'+((A.nav==x[0]||navGroupOf(A.nav)==x[0])?' on':'')+'" onclick="setNav(\''+x[0]+'\')">'+ico(it[2])+'<span>'+x[1]+'</span></button>'}).join('')+
   '<button class="tabb'+(['dash','mt','sv','turn','buy','rep','usr'].indexOf(A.nav)>-1?' on':'')+'" onclick="navOpen(1)">'+ico('M5 12h.01M12 12h.01M19 12h.01')+'<span>المزيد</span></button>';
  var more=NAVL.filter(function(x){return['dash','mt','sv','turn','buy','rep','usr'].indexOf(x[0])>-1&&navCan(x[0])&&!navIsChild(x[0])}).map(function(x){return navItem(x,'nv')}).join('');
- var view=((typeof canView==='function')&&!canView(A.nav))?permDeniedView():(A.nav=='dash'?dashView():A.nav=='st'?stView():A.nav=='cl'?clView():A.nav=='dn'?dnView():A.nav=='grp'?grpView():A.nav=='prep'?prepView():A.nav=='appt'?apptView():A.nav=='creg'?claimRegView():A.nav=='up'?upView():A.nav=='dc'?c2View():A.nav=='mt'?mtView():A.nav=='ck'?ckView():A.nav=='nt'?ntView():A.nav=='sv'?svView():A.nav=='turn'?svViewTurn(svS()):A.nav=='buy'?svBuyShell(svS()):A.nav=='bkr'?bkrView():A.nav=='usr'?usersView():A.nav=='rep'?repView():ppView());
+ var _gate=(typeof navGate==='function')?navGate(A.nav):'';
+ var view=_gate?_gate:(((typeof canView==='function')&&!canView(A.nav))?permDeniedView():(A.nav=='dash'?dashView():A.nav=='st'?stView():A.nav=='cl'?clView():A.nav=='dn'?dnView():A.nav=='grp'?grpView():A.nav=='prep'?prepView():A.nav=='appt'?apptView():A.nav=='creg'?claimRegView():A.nav=='up'?upView():A.nav=='dc'?c2View():A.nav=='mt'?mtView():A.nav=='ck'?ckView():A.nav=='nt'?ntView():A.nav=='sv'?svView():A.nav=='turn'?svViewTurn(svS()):A.nav=='buy'?svBuyShell(svS()):A.nav=='bkr'?bkrView():A.nav=='usr'?usersView():A.nav=='rep'?repView():ppView()));
  return'<header class="appbar">'+
    '<button class="hamb" onclick="navOpen(1)" aria-label="القائمة">'+ico('M3 6h18M3 12h18M3 18h18')+'</button>'+
    '<button class="navtg" id="navtg" onclick="navToggle()" aria-pressed="'+(A.navOff?'true':'false')+'" title="إظهار/إخفاء القايمة" aria-label="إظهار/إخفاء القايمة">'+ico('M4 4h16v16H4zM10 4v16')+'</button>'+
@@ -2197,7 +2198,7 @@ function shell(){
    '<div class="me">'+langBtn()+'<span class="who" title="'+esc(A.email||'')+'"><span class="whonm">'+esc(A.name||'')+'</span><span class="verpill" dir="ltr" title="نسخة البرنامج">'+esc(typeof BUILD==='undefined'?'':BUILD)+'</span></span><button class="ghost" onclick="doLogout()">خروج</button></div></header>'+
    '<div class="mobid" dir="ltr" style="display:none">'+esc(A.email||'')+' · '+esc(typeof BUILD==='undefined'?'':BUILD)+'</div>'+
    '<div class="appwrap'+(A.navOff?' navoff':'')+'"><nav class="sidenav">'+side+'<div class="navfoot">بشاير هايبر ماركت · الحسابات · <span dir="ltr">'+esc(typeof BUILD==='undefined'?'':BUILD)+'</span></div></nav>'+
-    '<div class="content">'+loadErrBar()+diagCard()+navSubBar()+view+'</div></div>'+
+    '<div class="content">'+loadErrBar()+navSubBar()+view+'</div></div>'+
    '<nav class="tabbar">'+tabs+'</nav>'+
    '<div class="navsheet" id="navsheet" onclick="navOpen(0)"><div class="ns-in" onclick="event.stopPropagation()">'+
      '<div class="ns-h">كل الأقسام · <span dir="ltr" style="font-size:11px;opacity:.6">'+esc(A.email||'')+' · '+esc(typeof BUILD==='undefined'?'':BUILD)+'</span></div><div class="ns-g">'+more+'</div></div></div>'}
@@ -2350,6 +2351,10 @@ function dashName(){
  return n||'أهلاً'}
 function dashView(){
  var m=A.m,t=dashStats(m);
+ var _okd=(function(){try{return ['cl','ck','prep','st'].every(function(k){var x=A.tabState&&A.tabState[k];return x&&x.st==='ok'})}catch(e){return false}})();
+ var _bad=(function(){try{return ['cl','ck','prep','st'].filter(function(k){var x=A.tabState&&A.tabState[k];return x&&x.st==='error'}).map(function(k){return k+':'+((A.tabState[k]||{}).code||'')})}catch(e){return[]}})();
+ var _badBar=_bad.length?('<div class="card warnc" style="margin:6px 0;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><div>بعض الأرقام مش جاهزة <span dir="ltr" style="opacity:.65;font-size:11px">('+esc(_bad.join(' · '))+')</span></div><button class="sm" onclick="retryTabs()">جرّب تاني</button></div>'):'';
+ var _dn=function(v){return _okd?v:'—'};
  var today=ymd(new Date());
  var ck=ckOpen(A.cheques||[]);
  var ckDue=ck.filter(function(c){return c.due&&c.due<=today});
@@ -2381,12 +2386,13 @@ function dashView(){
     '<button class="sm" onclick="setNav(\'st\')">الموردين</button></div></div>'+
   '<div class="dash">'+
    '<div class="dhero"><div class="dhero-l">صافي المطالبات · '+esc(dcMonthLabel(m))+'</div>'+
-    '<div class="dhero-v">'+f2(t.net)+'</div>'+
-    '<div class="dhero-s">'+t.sup+' مورد ليه حركة · '+t.n+' فاتورة · مرتجعات '+f2(t.retAll)+'</div></div>'+
+    '<div class="dhero-v">'+_dn(f2(t.net))+'</div>'+
+    '<div class="dhero-s">'+(_okd?(t.sup+' مورد ليه حركة · '+t.n+' فاتورة · مرتجعات '+f2(t.retAll)):'بيحمّل…')+'</div></div>'+
+   _badBar+
    '<div class="dgrid">'+
-    '<div class="dk"><div class="dk-l">إجمالي الفواتير</div><div class="dk-v">'+f2(t.gross)+'</div></div>'+
-    '<div class="dk"><div class="dk-l">المدفوعات</div><div class="dk-v">'+f2(t.pay)+'</div></div>'+
-    '<div class="dk"><div class="dk-l">شيكات تحت التحصيل</div><div class="dk-v">'+f2(ckSum(ck))+'</div></div>'+
+    '<div class="dk"><div class="dk-l">إجمالي الفواتير</div><div class="dk-v">'+_dn(f2(t.gross))+'</div></div>'+
+    '<div class="dk"><div class="dk-l">المدفوعات</div><div class="dk-v">'+_dn(f2(t.pay))+'</div></div>'+
+    '<div class="dk"><div class="dk-l">شيكات تحت التحصيل</div><div class="dk-v">'+_dn(f2(ckSum(ck)))+'</div></div>'+
    '</div>'+
    '<div class="dqa">'+
     '<button class="dq pri" onclick="setNav(\'prep\');prepNew()">تحضير مطالبة</button>'+
@@ -2984,104 +2990,152 @@ async function readRetry(fn){
 function withTimeout(p,ms,label){
  return Promise.race([p,new Promise(function(_,rej){setTimeout(function(){rej({code:'timeout',message:'مهلة '+(label||'')+' '+ms+'ms'})},ms)})])
 }
-/* اختبار الاتصال: 3 اختبارات بمهل، وكل واحد بيسجل حالته ومدته */
-function diagNetPush(o){A.diagNet=(A.diagNet||[]);A.diagNet.push(o);try{render()}catch(e){}}
-async function diagNetTest(){
- if(A.diagBusy)return;
- A.diagBusy=1;A.diagNet=[];try{render()}catch(e){}
- var proj=((typeof FB!=='undefined'&&FB&&FB.cfg&&FB.cfg.projectId)||'bashayer--hyper');
- /* أ) الشبكة عمومًا */
- var t0=Date.now(),a={t:'أ) شبكة جوجل',state:'run',ms:0,code:''};
- A.diagNet=[a];try{render()}catch(e){}
- try{
-  var ac=new AbortController(),to=setTimeout(function(){ac.abort()},8000);
-  await fetch('https://www.gstatic.com/generate_204',{mode:'no-cors',cache:'no-store',signal:ac.signal});
-  clearTimeout(to);a.state='ok';a.ms=Date.now()-t0;a.code='وصل';
- }catch(e){a.state=(e&&e.name==='AbortError')?'timeout':'error';a.ms=Date.now()-t0;a.code=((e&&e.name)||String(e)).slice(0,40)}
- try{render()}catch(e){}
- /* ب) Firestore REST مباشرة بنفس التوكن */
- var b={t:'ب) Firestore REST',state:'run',ms:0,code:''};
- A.diagNet.push(b);try{render()}catch(e){}
- var t1=Date.now(),tk='';
- try{ if(AUTH&&AUTH.currentUser&&AUTH.currentUser.getIdToken) tk=await AUTH.currentUser.getIdToken() }
- catch(e){ b.code='توكن: '+((e&&e.code)||(e&&e.name)||'') }
- try{
-  var ac2=new AbortController(),to2=setTimeout(function(){ac2.abort()},12000);
-  var u2='https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(proj)+'/databases/(default)/documents/sups?pageSize=1';
-  var r2=await fetch(u2,{headers:(tk?{Authorization:'Bearer '+tk}:{}),cache:'no-store',signal:ac2.signal});
-  clearTimeout(to2);
-  b.state=r2.ok?'ok':'error';b.ms=Date.now()-t1;
-  var txt='';try{txt=await r2.text()}catch(_){}
-  var n=0;try{var j=JSON.parse(txt);n=(j&&j.documents)?j.documents.length:0}catch(_){}
-  b.code='HTTP '+r2.status+(r2.ok?(' · مستندات '+n):(' · '+(txt||'').slice(0,60)));
- }catch(e){b.state=(e&&e.name==='AbortError')?'timeout':'error';b.ms=Date.now()-t1;if(!b.code)b.code=((e&&e.name)||String(e)).slice(0,40)}
- try{render()}catch(e){}
- /* ج) نفس قراءة فايربيز الحالية بمهلة 20 ثانية */
- var c={t:'ج) قراءة SDK',state:'run',ms:0,code:''};
- A.diagNet.push(c);try{render()}catch(e){}
- var t2=Date.now();
- try{
-  var q=await withTimeout(FS.getDocs(FS.collection(DB,'sups')),20000,'قراءة');
-  c.state='ok';c.ms=Date.now()-t2;c.code='مستندات '+q.docs.length;
- }catch(e){c.state=((e&&e.code)==='timeout')?'timeout':'error';c.ms=Date.now()-t2;c.code=((e&&e.code)||(e&&e.name)||String(e)).slice(0,40)}
- A.diagBusy=0;try{render()}catch(e){}
-}
-function diagNetRows(){
- var L=A.diagNet||[];
- if(!L.length)return'';
- return '<div style="margin-top:8px">'+L.map(function(x){
-  var st=x.state==='ok'?'نجح':x.state==='run'?'بيجرب…':x.state==='timeout'?'معلّق (مهلة)':'فشل';
-  var col=x.state==='ok'?'#067647':(x.state==='run'?'#8f8f8f':'#b42318');
-  return '<div style="display:flex;gap:8px;justify-content:space-between;align-items:center;border-top:1px solid #eee;padding:4px 0;font-size:11px">'+
-   '<span style="white-space:nowrap">'+esc(x.t)+'</span><span style="color:'+col+';font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:64%">'+st+' · <span dir="ltr">'+(x.ms||0)+'ms</span>'+(x.code?(' · <bdi dir="ltr">'+esc(String(x.code).replace(/\s+/g,' ').slice(0,40))+'</bdi>'):'')+'</span></div>'}).join('')+'</div>'
-}
-function diagText(){
- var t=[];
- try{
-  t.push('الإصدار: '+(typeof BUILD==='undefined'?'':BUILD));
-  t.push('projectId: '+((typeof FB!=='undefined'&&FB&&FB.cfg&&FB.cfg.projectId)||'—'));
-  t.push('uid: '+(A.uid||'—'));
-  t.push('email: '+(A.email||'—'));
-  t.push('authCurrent: '+((typeof AUTH!=='undefined'&&AUTH)?(AUTH.currentUser?('yes '+AUTH.currentUser.uid):'null'):'no-auth'));
-  t.push('sups.length: '+((A.sups||[]).length));
-  t.push('supsDiag: '+((A.supsDiag&&typeof A.supsDiag==='object')?JSON.stringify(A.supsDiag):String(A.supsDiag||'—')));
-  t.push('claims.length: '+((A.claims||[]).length));
-  t.push('cheques.length: '+((A.cheques||[]).length));
-  t.push('users.length: '+((A.users||[]).length));
-  t.push('perm(st): '+(typeof permOf==='function'?permOf('st'):'—'));
-  t.push('loaded: '+A.loaded);
-  t.push('loadErr: '+(A.loadErr||'—'));
-  t.push('A.err: '+(A.err||'—'));
-  if(A.diagNet&&A.diagNet.length){
-   A.diagNet.forEach(function(x,i){t.push('net'+(i+1)+': '+x.state+' '+(x.ms||0)+'ms'+(x.code?(' '+String(x.code).replace(/\s+/g,' ').slice(0,50)):''))});
-  } else { t.push('net: not-run') }
- }catch(e){t.push('diag error: '+(e&&e.message||e))}
- return t.join('\n')
-}
-function diagCopy(){
- var t=diagText();
- try{
-  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t);toast('اتنسخ التشخيص')}
-  else{var ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();toast('اتنسخ التشخيص')}
- }catch(e){toast('مش قادر أنسخ — صوّر الشاشة')}}
-function diagCard(){
- var show=(A.nav==='dash')||(A.nav==='st'&&!A.sup);
- if(!show)return'';
- return '<div class="card" style="margin:6px 0 8px;border:1px dashed #c9c9c9;background:#fcfcfc">'+
-  '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:6px">'+
-   '<b style="font-size:12px">تشخيص القراءة</b>'+
-   '<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="sm" onclick="diagNetTest()">اختبار الاتصال</button>'+
-   '<button class="sm" onclick="diagCopy()">انسخ التشخيص</button>'+
-   '<button class="sm" onclick="loadData()">جرّب تاني</button></span></div>'+
-  '<pre dir="ltr" style="margin:0;font-size:10.5px;line-height:1.7;white-space:pre-wrap;word-break:break-all;color:#444">'+esc(diagText())+'</pre>'+diagNetRows()+'</div>'}
 function loadErrBar(){
  if(!A.loadErr)return'';
  return '<div class="card warnc" style="margin:6px 0 8px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">'+
   '<div>مش قادر أجيب البيانات من السيرفر <span dir="ltr" style="opacity:.65;font-size:12px">('+esc(A.loadErr)+')</span></div>'+
   '<button class="sm" onclick="loadData()">جرّب تاني</button></div>'}
 
+/* ================= التحميل: أساس عند الفتح + كل قسم لما يُفتح ================= */
+var TABLOAD={
+ st:async function(){
+  var st=await withTimeout(FS.getDocs(FS.collection(DB,'supst')),25000,'كشوف الحسابات');
+  A.all={};st.docs.forEach(function(d){A.all[d.id]=d.data()});
+  try{await retOrdFix()}catch(e){}
+ },
+ cl:async function(){
+  A.claims=[];
+  var cls=await readRetry(function(){return FS.getDocs(FS.collection(DB,'claims'))});
+  cls.docs.forEach(function(d){var x=d.data();x.id=d.id;A.claims.push(x)});
+ },
+ ck:async function(){
+  A.cheques=[];A.ckCls={};
+  var cq=await readRetry(function(){return FS.getDocs(FS.collection(DB,'cheques'))});
+  cq.docs.forEach(function(d){var x=d.data();x.id=d.id;A.cheques.push(x)});
+  try{var cks=await FS.getDoc(FS.doc(DB,'ckrec/state'));if(cks.exists()){var cd=cks.data()||{};A.ckState={at:cd.at||0,cheques:cd.cheques||{}}}}catch(e){}
+  try{var cl=await FS.getDoc(FS.doc(DB,'ckrec/cls'));A.ckCls=(cl&&cl.exists()&&cl.data()&&cl.data().map)||{}}catch(e){A.ckCls={}}
+  try{var dfs=await FS.getDoc(FS.doc(DB,'ckrec/dfsettle'));if(dfs.exists()){var dd=dfs.data()||{};A.dfSettle=dd.items||{}}}catch(e){}
+ },
+ bkr:async function(){
+  A.banks=[];A.btx=[];
+  var bs=await FS.getDocs(FS.collection(DB,'banks'));
+  bs.docs.forEach(function(d){var x=d.data();x.id=d.id;A.banks.push(x)});
+  A.banks.sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')});
+  var tx=await FS.getDocs(FS.collection(DB,'btx'));
+  tx.docs.forEach(function(d){var x=d.data();x.id=d.id;A.btx.push(x)});
+  if(!A.bank&&A.banks.length)A.bank=A.banks[0].id;
+ },
+ dc:async function(){
+  A.dc=[];
+  var dcs=await FS.getDocs(FS.collection(DB,'dc'));
+  dcs.docs.forEach(function(d){var x=d.data();x.id=d.id;A.dc.push(x)});
+ },
+ mt:async function(){
+  A.mtc=[];
+  var mtc=await FS.getDocs(FS.collection(DB,'mtc'));
+  mtc.docs.forEach(function(d){var x=d.data();x.id=d.id;A.mtc.push(x)});
+ },
+ nt:async function(){
+  A.notes=[];
+  var nd=await FS.getDoc(FS.doc(DB,'acfg/notes'));
+  A.notes=(nd&&nd.exists()&&(nd.data()||{}).list)||[];
+ },
+ prep:async function(){
+  A.prep=[];
+  var pp=await FS.getDoc(FS.doc(DB,'acfg/prep'));
+  A.prep=prepFromAcfg({prep:(pp&&pp.exists()&&(pp.data()||{}).map)||{}});
+ },
+ up:async function(){
+  var ul=await FS.getDoc(FS.doc(DB,'acfg/uplog'));
+  if(ul&&ul.exists())A.uplog=(ul.data()||{}).log||A.uplog||{};
+ },
+ sv:async function(){
+  A.sales=A.sales||{};A.salesLoaded=A.salesLoaded||{};A.counts=A.counts||[];A.itMap=A.itMap||{};
+  var sm=await FS.getDoc(FS.doc(DB,'acfg/counts'));
+  A.counts=(sm&&sm.exists()&&(sm.data()||{}).list)||[];
+  var im=await FS.getDoc(FS.doc(DB,'acfg/itemmap'));
+  A.itMap=(im&&im.exists()&&(im.data()||{}).map)||{};
+ }
+};
+/* كل تاب: الأقسام اللي محتاجها. 'st' = كشوف الحسابات (supst) وهي أساس أي كتابة على كشف */
+function navTabs(nav){
+ var M={
+  dash:['cl','ck','prep','st'],
+  st:['st'],
+  cl:['cl','st'], creg:['cl'],
+  prep:['prep','st'], appt:['prep'],
+  up:['up','st'],
+  dc:['dc','st'], mt:['mt','st'], ck:['ck','st'],
+  bkr:['bkr'], nt:['nt'],
+  sv:['sv'], turn:['sv'], buy:['sv'],
+  rep:['cl','ck','st'], dn:['cl','st'], grp:['cl','st']
+ };
+ return M[nav]||[]
+}
+function tabStateOf(k){return A.tabState[k]||(A.tabState[k]={st:'idle'})}
+function ensureTab(k){
+ if(!k||!TABLOAD[k])return;
+ if(!A.permReady)return;   /* الصلاحيات لسه مش معروفة: ما نحمّلش أقسام */
+ var t=tabStateOf(k);
+ if(t.st!=='idle')return;   /* loading/ok/error: ما نعيدش المحاولة لوحدنا — بس الزرار */
+ if(typeof tabRead==='function'&&!tabRead(k)){t.st='ok';return}
+ t.st='loading';t.code='';
+ (async function(){
+  try{
+   await withTimeout(TABLOAD[k](),25000,'قسم '+k);
+   t.st='ok';t.code='';
+   if(k==='st'&&A.nav==='st'&&typeof tabRead==='function'&&tabRead('st')&&A.sup&&!A.doc){
+    try{await openStatement(A.sup,A.m,true)}catch(e){}
+   }
+   try{maybeRunFixes()}catch(e){}
+  }catch(e){
+   t.st='error';t.code=(e&&e.code)||'error';
+   try{logErr('قسم '+k+': '+t.code,'tab')}catch(_){}
+  }
+  try{render()}catch(e){}
+ })()
+}
+/* الإصلاحات اللي بتكتب في البيانات: بتمشي بس لما كل الأقسام اللي بتعتمد عليها تبقى محمّلة */
+function maybeRunFixes(){
+ var need=['cl','ck','dc','mt','st'];
+ for(var i=0;i<need.length;i++){var t=A.tabState[need[i]];if(!t||t.st!=='ok')return}
+ if(!A.autoMerged){try{autoMergeSup()}catch(e){}}
+}
+function needTabs(keys){
+ var pending=[],err=null;
+ keys.forEach(function(k){
+  var t=tabStateOf(k);
+  if(t.st==='error')err=t;
+  if(t.st!=='ok')pending.push(k);
+ });
+ if(!pending.length)return'';
+ if(err){
+  return '<div class="card warnc" style="margin:6px 0"><div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">'+
+   '<div>مش قادر أجيب بيانات القسم <span dir="ltr" style="opacity:.65;font-size:12px">('+esc(err.code||'')+')</span></div>'+
+   '<button class="sm" onclick="retryTabs()">جرّب تاني</button></div></div>'
+ }
+ return '<div class="card" style="margin:6px 0"><div class="hd">بيحمّل بيانات القسم…</div><div class="sk"><i></i><i></i><i></i><i></i></div></div>'
+}
+function retryTabs(){
+ navTabs(A.nav).forEach(function(k){var t=tabStateOf(k);if(t.st==='error')t.st='idle'});
+ navTabs(A.nav).forEach(ensureTab);
+ try{render()}catch(e){}
+}
+/* بوابة الشاشة: لو القسم لسه بيحمّل أو فشل، بنعرض كارت بدل صفر/فاضي */
+function navGate(nav){
+ if(nav==='dash')return'';
+ var keys=navTabs(nav);
+ if(!keys.length)return'';
+ if(nav==='st'&&!A.sup)keys=keys.filter(function(k){return k!=='st'});
+ if(!keys.length)return'';
+ return needTabs(keys)
+}
+
 async function loadData(){
- A.loaded=false;A.loadErr='';render();
+ A.loaded=false;A.loadErr='';A.tabState={};A.permReady=0;render();
+ A.all=A.all||{};A.cheques=A.cheques||[];A.claims=A.claims||[];A.dc=A.dc||[];A.mtc=A.mtc||[];
+ A.banks=A.banks||[];A.btx=A.btx||[];A.notes=A.notes||[];A.prep=A.prep||[];
+ A.sales=A.sales||{};A.salesLoaded=A.salesLoaded||{};A.counts=A.counts||[];A.itMap=A.itMap||{};
  /* acfg/main بقى للمالك بس (بيانات قديمة ممكن تكون حساسة). القراءة من brand وsettings. */
  try{
   var cs=await FS.getDoc(FS.doc(DB,'acfg/brand'));
@@ -3096,61 +3150,6 @@ async function loadData(){
    if(g.ocrKey!==undefined&&g.ocrKey!==null&&g.ocrKey!==''){A.ocrPurged=1;try{W('acfg/settings',{ocrKey:FS.deleteField()},true)}catch(e){}}
    if(g.turnCfg)A.turnCfg=g.turnCfg;if(g.buyCfg)A.buyCfg=g.buyCfg;if(g.buyadj)A.buyadj=g.buyadj}
  }catch(e){}
- A.ocrKey=ocrKeyLoad();
- A.sups=[];A.all={};A.supsDiag={state:'start'};
- if(!tabRead('st')){ A.supsDiag={state:'skipped',code:'no-perm'} /* مفيش صلاحية على الموردين: مايحمّلش بياناتهم أصلًا */ }
- else{
- try{
-  var ss=await readRetry(function(){return FS.getDocs(FS.collection(DB,'sups'))});
-  ss.docs.forEach(function(d){var x=d.data();x.id=d.id;A.sups.push(x)});
-  A.sups.sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')});
-  A.supsDiag={state:'ok',n:ss.docs.length,code:null};
- }catch(e){A.sups=[];A.err='تعذّر تحميل الموردين ('+(e.code||'')+')';if(!A.loadErr)A.loadErr='الموردين: '+((e&&e.code)||'');
-  A.supsDiag={state:'error',n:0,code:(e&&e.code)||'unknown',msg:String((e&&e.message)||'').slice(0,120)}}
- try{
-  var st=await FS.getDocs(FS.collection(DB,'supst'));
-  st.docs.forEach(function(d){A.all[d.id]=d.data()});
- }catch(e){A.all={}}
- }
- A.banks=[];A.btx=[];
- if(tabRead('bkr')){
- try{
-  var bs=await FS.getDocs(FS.collection(DB,'banks'));
-  bs.docs.forEach(function(d){var x=d.data();x.id=d.id;A.banks.push(x)});
-  A.banks.sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')});
- }catch(e){A.banks=[]}
- try{
-  var tx=await FS.getDocs(FS.collection(DB,'btx'));
-  tx.docs.forEach(function(d){var x=d.data();x.id=d.id;A.btx.push(x)});
- }catch(e){A.btx=[]}
- }
- A.cheques=[];A.dc=[];A.mtc=[];
- if(tabRead('ck')){
- try{
-  var cq=await readRetry(function(){return FS.getDocs(FS.collection(DB,'cheques'))});
-  cq.docs.forEach(function(d){var x=d.data();x.id=d.id;A.cheques.push(x)});
- }catch(e){A.cheques=[];if(!A.loadErr)A.loadErr='الشيكات: '+((e&&e.code)||'')}
- }
- if(tabRead('dc')){
- try{
-  var dcs=await FS.getDocs(FS.collection(DB,'dc'));
-  dcs.docs.forEach(function(d){var x=d.data();x.id=d.id;A.dc.push(x)});
- }catch(e){A.dc=[]}
- }
- if(tabRead('mt')){
- try{
-  var mtc=await FS.getDocs(FS.collection(DB,'mtc'));
-  mtc.docs.forEach(function(d){var x=d.data();x.id=d.id;A.mtc.push(x)});
- }catch(e){A.mtc=[]}
- }
- /* الإعدادات: brand (اسم الشركة واللوجو) + settings (الحدود وإعدادات التابات) */
- A.prep=[];A.notes=[];
- try{
-  var bd=await FS.getDoc(FS.doc(DB,'acfg/brand'));
-  var bm=(bd&&bd.exists()&&bd.data())||{};
-  if(bm.co)A.co=bm.co;
-  if(bm.logo)A.logo=bm.logo;
- }catch(e){}
  try{
   var sd=await FS.getDoc(FS.doc(DB,'acfg/settings'));
   var sm2=(sd&&sd.exists()&&sd.data())||{};
@@ -3162,58 +3161,18 @@ async function loadData(){
   if(sm2.ocrModel)A.ocrModel=sm2.ocrModel;
   if(sm2.ocrEngine)A.ocrEngine=sm2.ocrEngine;
  }catch(e){A.mag=A.mag||{full:3000,half:1500,quarter:750}}
- /* الملاحظات (خصومات مجدولة): تاب الملاحظات بس */
- if(tabRead('nt')){
-  try{
-   var nd=await FS.getDoc(FS.doc(DB,'acfg/notes'));
-   A.notes=(nd&&nd.exists()&&(nd.data()||{}).list)||[];
-  }catch(e){A.notes=[]}
- }
- /* مواعيد التحضير: تاب تحضير المطالبات بس */
- if(tabRead('prep')){
-  try{
-   var pp=await FS.getDoc(FS.doc(DB,'acfg/prep'));
-   A.prep=prepFromAcfg({prep:(pp&&pp.exists()&&(pp.data()||{}).map)||{}});
-  }catch(e){A.prep=[]}
- }
- /* سجل الرفع: تاب رفع الفواتير بس */
- if(tabRead('up')){
-  try{
-   var ul=await FS.getDoc(FS.doc(DB,'acfg/uplog'));
-   if(ul&&ul.exists())A.uplog=(ul.data()||{}).log||A.uplog||{};
-  }catch(e){}
- }
- A.claims=[];
- if(tabRead('cl')){
- try{
-  var cls=await readRetry(function(){return FS.getDocs(FS.collection(DB,'claims'))});
-  cls.docs.forEach(function(d){var x=d.data();x.id=d.id;A.claims.push(x)});
- }catch(e){A.claims=[];if(!A.loadErr)A.loadErr='المطالبات: '+((e&&e.code)||'')}
- }
- A.ckCls={};
- if(tabRead('ck')){
- try{
-  var cks=await FS.getDoc(FS.doc(DB,'ckrec/state'));
-  if(cks.exists()){var cd=cks.data()||{};A.ckState={at:cd.at||0,cheques:cd.cheques||{}}}
- }catch(e){}
- try{
-  var cl=await FS.getDoc(FS.doc(DB,'ckrec/cls'));
-  A.ckCls=(cl&&cl.exists()&&cl.data()&&cl.data().map)||{};
- }catch(e){A.ckCls={}}
- try{
-  var dfs=await FS.getDoc(FS.doc(DB,'ckrec/dfsettle'));
-  if(dfs.exists()){var dd=dfs.data()||{};A.dfSettle=dd.items||{}}
- }catch(e){}
- }
+ A.ocrKey=ocrKeyLoad();
+ /* المستخدمين: لازمين للصلاحيات */
  try{await withTimeout(usersLoad(),25000,'مستخدمين')}catch(e){if(!A.loadErr)A.loadErr='المستخدمين: '+((e&&e.code)||'')}
- A.sales=A.sales||{};A.salesLoaded=A.salesLoaded||{};A.counts=A.counts||[];A.itMap=A.itMap||{};
- if(tabRead('sv')){
- try{
-  var sm=await FS.getDoc(FS.doc(DB,'acfg/counts'));
-  A.counts=(sm&&sm.exists()&&(sm.data()||{}).list)||[];
-  var im=await FS.getDoc(FS.doc(DB,'acfg/itemmap'));
-  A.itMap=(im&&im.exists()&&(im.data()||{}).map)||{}
- }catch(e){A.counts=A.counts||[];A.itMap=A.itMap||{}}
+ A.permReady=1;try{render()}catch(e){}   /* دلوقتي نعرف الصلاحيات: نبدأ تحميل أقسام الشاشة الحالية بالتوازي */
+ /* الموردين: أساس البحث وكل الشاشات */
+ A.sups=[];
+ if(tabRead('st')){
+  try{
+   var ss=await readRetry(function(){return FS.getDocs(FS.collection(DB,'sups'))});
+   ss.docs.forEach(function(d){var x=d.data();x.id=d.id;A.sups.push(x)});
+   A.sups.sort(function(a,b){return String(a.name||'').localeCompare(String(b.name||''),'ar')});
+  }catch(e){A.sups=[];A.err='تعذّر تحميل الموردين ('+(e.code||'')+')';if(!A.loadErr)A.loadErr='الموردين: '+((e&&e.code)||'')}
  }
  try{ if(typeof permSelfHeal==='function') permSelfHeal() }catch(e){}
  try{ if(await permGate()) return }catch(e){}
@@ -3221,15 +3180,12 @@ async function loadData(){
  try{ if(typeof canView==='function'&&!canView(A.nav)) A.nav=permFirstAllowed() }catch(e){}
  if(A.loadErr){try{logErr('قراءة البيانات: '+A.loadErr,'loadData')}catch(_){}}
  A.loaded=true;
- spBuildIdx();
- try{await autoMergeSup()}catch(e){}
- try{await retOrdFix()}catch(e){}
+ try{spBuildIdx()}catch(e){}
  if(!A.sup&&A.sups.length)A.sup=A.sups[0].id;
- if(!A.bank&&A.banks.length)A.bank=A.banks[0].id;
  if(!A.from)A.from=A.m+'-01';
  if(!A.to)A.to=spEnd(A.m);
  render();
- if(tabRead('st')&&A.sup&&!A.doc)openStatement(A.sup,A.m,true);
+ navTabs(A.nav).forEach(ensureTab);
 }
 async function openStatement(sup,m,force){
  if(!sup)return;
@@ -16592,6 +16548,7 @@ function _render(){
   if(pw)pw.addEventListener('keydown',function(e){if(e.key=='Enter')doLogin()});
   var em=document.getElementById('em');if(em&&!em.value)em.focus();
   return}
+ try{ if(typeof navTabs==='function') navTabs(A.nav).forEach(ensureTab) }catch(e){}
  app.innerHTML=shell();
  supStripFocus();
  try{ if(typeof permApplyDom==='function')permApplyDom() }catch(e){}
