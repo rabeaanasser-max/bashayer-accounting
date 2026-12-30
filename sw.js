@@ -5,7 +5,7 @@
      فيظهر زرار صغير «في نسخة جديدة» — يفتحها في ثانية.
    - ملفات البرنامج الباقية: من الجهاز على طول وبتتحدث في الخلفية
    - لو أول مرة (مفيش نسخة محفوظة): بنجيب من النت */
-const V = 'v13';
+const V = 'v15';
 /* كاش مستقل لملفات فايربيز والخطوط: نسخها ثابتة ومش بتتغير، وبنحتفظ بيها حتى بعد تحديث البرنامج */
 const EXT = 'bashayer-ext-v1';
 /* قارئ النصوص (OCR): ملفات ثابتة، بنحتفظ بيها على الجهاز عشان ما تنزّلش كل مرة */
@@ -105,17 +105,20 @@ self.addEventListener('fetch', function (e) {
     e.respondWith((async function () {
       const cached = await caches.match('./index.html', { ignoreSearch: true });
       if (cached) {
-        try {
-          const net = await fetch(new Request('./index.html', { cache: 'no-cache', credentials: 'same-origin' }));
-          if (net && net.ok) {
-            try {
-              const nw = await net.clone().text();
-              const old = await cached.clone().text();
-              if (sig(nw) !== sig(old)) { await save('./index.html', net.clone()); notify({ type: 'stale' }) }
-            } catch (_) { }
-            return net
-          }
-        } catch (_) { }
+        /* v14: الصفحة بترجع من الجهاز فورًا (صفر انتظار للنت)،
+           والتحقق من النسخة الجديدة بيمشي في الخلفية — مش في مسار الفتح */
+        e.waitUntil((async function () {
+          try {
+            const net = await fetch(new Request('./index.html', { cache: 'no-cache', credentials: 'same-origin' }));
+            if (net && net.ok) {
+              try {
+                const nw = await net.clone().text();
+                const old = await cached.clone().text();
+                if (sig(nw) !== sig(old)) { await save('./index.html', net.clone()); notify({ type: 'stale' }) }
+              } catch (_) { }
+            }
+          } catch (_) { }
+        })());
         return cached;
       }
       /* أول مرة: مفيش نسخة محفوظة */
